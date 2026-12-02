@@ -26,10 +26,10 @@ PROBLEM_SPECIALTY_HINTS = {
     "pediatrics": ("child", "children", "kid", "infant", "baby", "newborn", "well-child"),
     "dermatology": ("rash", "skin", "acne", "eczema", "psoriasis", "mole", "hair", "nail"),
     "sports-medicine": ("sprain", "strain", "joint", "knee", "ankle", "shoulder", "sports injury", "running"),
-    "womens-health": ("pregnan", "prenatal", "contraception", "menopause", "gynecolog", "women's health"),
+    "womens-health": ("pregnant", "prenatal", "contraception", "menopause", "gynecology", "women's health"),
     "internal-medicine": ("diabetes", "heart", "chronic condition", "adult primary care"),
 }
-EMERGENCY_TERMS = ("chest pain", "trouble breathing", "difficulty breathing", "suicid", "unconscious")
+EMERGENCY_TERMS = ("chest pain", "trouble breathing", "difficulty breathing", "suicide", "unconscious")
 
 
 def request_appointment() -> dict:
@@ -361,7 +361,6 @@ def make_summarize_visit_notes_tool(request):
         return _visit_notes_for_request(request, visit_id, visit_type, visit_date)
 
     return summarize_visit_notes
-
 
 def _specialty_from_problem(problem):
     """Map clear directory-routing terms to one public specialty slug."""
