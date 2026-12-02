@@ -37,22 +37,22 @@
   </div>
   {% endblock %}
 </main>
-<aside class="chatbot is-collapsed" aria-label="Alderwick website assistant">
+<aside class="chatbot is-collapsed" aria-label="Alderwick front-office assistant">
   <button class="chatbot-launcher" id="chatbot-launcher" type="button" aria-expanded="false" aria-controls="chatbot-panel">
     Chat with our assistant
   </button>
   <section class="chatbot-panel" id="chatbot-panel" aria-labelledby="assistant-heading" hidden>
     <div class="chatbot-header">
       <div>
-        <span class="tag tag-brand">Alderwick assistant</span>
+        <span class="tag tag-brand">Alderwick front office</span>
         <h2 id="assistant-heading">How can we help?</h2>
       </div>
       <button class="chatbot-close" id="chatbot-close" type="button" aria-label="Close chat">×</button>
     </div>
-    <p class="chatbot-description">Ask about our services, providers, locations, insurance, or appointments.</p>
-    <p class="chatbot-note"><strong>For emergencies, call 911.</strong> Don’t share private health or account information.</p>
+    <p class="chatbot-description">Ask about providers, locations, insurance, appointment requests, or the patient portal.</p>
+    <p class="chatbot-note"><strong>For emergencies, call 911.</strong> {% if user.is_authenticated and user.is_patient %}I can help you find your portal information, but I can’t access your chart in this chat.{% else %}Sign in to the patient portal for your own private information; don’t share health or account details here.{% endif %}</p>
     <div class="chatbot-messages" id="chatbot-messages" aria-live="polite" aria-label="Conversation with Alderwick assistant">
-      <div class="chatbot-message chatbot-message-assistant">Hello! How can I help you?</div>
+      <div class="chatbot-message chatbot-message-assistant">Hello! How can I help?</div>
     </div>
     <form class="chatbot-form" id="chatbot-form" data-url="{% url 'public:website_chat' %}">
       {% csrf_token %}

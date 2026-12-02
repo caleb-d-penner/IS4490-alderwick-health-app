@@ -57,6 +57,17 @@ class GeminiClientTests(TestCase):
 
     @mock.patch.dict(os.environ, {"GEMINI_API_KEY": "k"}, clear=False)
     @mock.patch("clinic.gemini.genai.Client")
+    def test_generate_text_passes_callable_tools_to_gemini(self, client_class):
+        def read_doctors(problem: str = ""):
+            return {"problem": problem}
+
+        client_class.return_value.models.generate_content.return_value = mock.Mock(text="Here are some doctors.")
+        self.assertEqual(gemini.generate_text("Find a doctor", tools=[read_doctors]), "Here are some doctors.")
+        config = client_class.return_value.models.generate_content.call_args.kwargs["config"]
+        self.assertEqual(config.tools, [read_doctors])
+
+    @mock.patch.dict(os.environ, {"GEMINI_API_KEY": "k"}, clear=False)
+    @mock.patch("clinic.gemini.genai.Client")
     def test_api_failure_raises_gemini_error(self, client_class):
         client_class.return_value.models.generate_content.side_effect = RuntimeError("boom")
         with self.assertRaises(gemini.GeminiError):

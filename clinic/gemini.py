@@ -63,10 +63,14 @@ def get_client():
     return genai.Client(api_key=key, vertexai=uses_vertex_ai())
 
 
-def generate_text(prompt, *, system_instruction=None, model=None):
+def generate_text(prompt, *, system_instruction=None, model=None, tools=None):
     """Send a text prompt to Gemini and return the reply as a string."""
     model = model or model_name()
-    config = types.GenerateContentConfig(system_instruction=system_instruction) if system_instruction else None
+    config = (
+        types.GenerateContentConfig(system_instruction=system_instruction, tools=tools)
+        if system_instruction or tools
+        else None
+    )
     client = get_client()
     started = time.monotonic()
     try:
