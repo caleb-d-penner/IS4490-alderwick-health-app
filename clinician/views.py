@@ -1,4 +1,5 @@
 import datetime
+import time
 
 from django.contrib import messages
 from django.core.exceptions import PermissionDenied
@@ -13,6 +14,8 @@ from accounts.decorators import role_required
 from accounts.models import User
 from audit.models import AuditLog
 from audit.utils import log_event
+from aiops.models import AIUsageEvent
+from aiops.telemetry import record_usage
 from clinic.message_summary_views import message_summary_report as render_message_summary_report
 from clinic.models import Appointment, LabResult, MessageThread, Patient, Provider, Visit
 from clinic.services import patients_for_provider, provider_can_view_patient, reply_to_thread
@@ -175,9 +178,11 @@ def visit_brief(request, appointment_pk):
     _require_chart_access(request, provider, appointment.patient)
     context = {"provider": provider, "appointment": appointment}
     if request.method == "POST":
+        started = time.monotonic()
         items, counts, outcome = visit_prep.generate_brief(
             appointment, request_id=getattr(request, "request_id", "-"),
         )
+        record_usage(request, AIUsageEvent.Surface.VISIT_PREP, outcome, started)
         context.update(items=items, source_counts=counts, outcome=outcome)
     return render(request, "clinician/visit_brief.html", context)
 
@@ -274,6 +279,7 @@ def message_summary_report(request):
         threads,
         template_name="clinician/message_summary_report.html",
         thread_url_name="clinician:thread",
+        surface=AIUsageEvent.Surface.DOCTOR_SUMMARY,
     )
 
 

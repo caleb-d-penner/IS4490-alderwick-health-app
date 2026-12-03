@@ -12,6 +12,7 @@ from accounts.decorators import role_required
 from accounts.models import User
 from audit.models import AuditLog
 from audit.utils import log_event
+from aiops.models import AIUsageEvent
 from clinic.message_summary_views import message_summary_report as render_message_summary_report
 from clinic.models import (
     Appointment,
@@ -322,6 +323,7 @@ def message_summary_report(request):
         threads,
         template_name="frontdesk/message_summary_report.html",
         thread_url_name="frontdesk:thread",
+        surface=AIUsageEvent.Surface.FRONT_OFFICE_SUMMARY,
     )
 
 

@@ -1,5 +1,6 @@
 import json
 import re
+import time
 
 from django.core.paginator import Paginator
 from django.db.models import Count, Q
@@ -10,6 +11,8 @@ from django.utils import timezone
 
 from audit.models import AuditLog
 from audit.utils import log_event
+from aiops.models import AIUsageEvent
+from aiops.telemetry import record_usage
 from clinic.models import InsurancePlan, Office, PolicyDocument, Provider, Specialty
 from clinic.services import available_slots, next_available_slot
 from clinic import gemini
@@ -117,8 +120,12 @@ def website_chat(request):
     if len(message) > 1200:
         return JsonResponse({"error": "Please keep your message to 1,200 characters or fewer."}, status=400)
 
+    started = time.monotonic()
     patient_portal_session = has_patient_portal_session(request)
+    surface = AIUsageEvent.Surface.PATIENT_CHAT if patient_portal_session else AIUsageEvent.Surface.PUBLIC_CHAT
+    outcomes = AIUsageEvent.Outcome
     if not patient_portal_session and PRIVATE_RECORD_REQUEST.search(message):
+        record_usage(request, surface, outcomes.PRIVACY_REDIRECT, started)
         return JsonResponse({"reply": PUBLIC_RECORDS_RESPONSE})
 
     try:
@@ -135,11 +142,14 @@ def website_chat(request):
             tools=tools,
         )
     except gemini.GeminiError:
+        record_usage(request, surface, outcomes.MODEL_ERROR, started)
         return JsonResponse(
             {"error": "The assistant is unavailable right now. Please call us or try again shortly."}, status=503
         )
 
-    return JsonResponse({"reply": reply.strip() or "I’m sorry, I couldn’t generate a response. Please try again."})
+    reply = reply.strip()
+    record_usage(request, surface, outcomes.SUCCESS if reply else outcomes.INVALID_OUTPUT, started)
+    return JsonResponse({"reply": reply or "I’m sorry, I couldn’t generate a response. Please try again."})
 
 
 def _all_languages():
