@@ -1,0 +1,60 @@
+{% extends "clinician/base.html" %}
+{% block title %}Visit prep | Alderwick{% endblock %}
+{% block content %}
+<div class="page-header">
+  <div>
+    <h1>Visit prep</h1>
+    <p>{{ appointment.patient.full_name }} &middot; {{ appointment.appointment_type.name }} &middot; {{ appointment.start|date:"M j, Y, g:i A" }}</p>
+  </div>
+  <a class="btn btn-secondary" href="{% url 'clinician:schedule' %}?date={{ appointment.start|date:'Y-m-d' }}">Back to schedule</a>
+</div>
+
+<div class="stack">
+  <section class="card">
+    <div class="card-header"><h2>Upcoming appointment</h2></div>
+    <div class="card-body">
+      <p>{{ appointment.reason|default:"No appointment reason recorded." }}</p>
+      <p>Gemini uses recent chart excerpts to draft the brief. Use synthetic demo records only.</p>
+      <form method="post" class="actions">
+        {% csrf_token %}
+        <button class="btn" type="submit">{% if outcome %}Regenerate brief{% else %}Generate visit brief{% endif %}</button>
+        <a class="btn btn-secondary" href="{% url 'clinician:chart' appointment.patient_id %}">Open chart</a>
+      </form>
+    </div>
+  </section>
+
+  {% if outcome %}
+    <section class="card">
+      <div class="card-header"><h2>Visit brief</h2></div>
+      <div class="card-body">
+        <p class="muted">
+          {% for label, count in source_counts.items %}
+            {{ label }} ({{ count }}){% if not forloop.last %} &middot; {% endif %}
+          {% endfor %}
+        </p>
+        {% if outcome == "success" %}
+          <p>Verify the generated points against the linked records before the visit.</p>
+          <ul class="stack">
+            {% for item in items %}
+              <li>
+                {{ item.text }}
+                <div class="muted">
+                  {% for source in item.sources %}
+                    <a href="{{ source.url }}">{{ source.label }}</a>{% if not forloop.last %} &middot; {% endif %}
+                  {% endfor %}
+                </div>
+              </li>
+            {% endfor %}
+          </ul>
+        {% elif outcome == "no_sources" %}
+          <p>No eligible signed notes, recent lab results, or assigned portal messages were found for this visit.</p>
+        {% elif outcome == "invalid_output" %}
+          <p>The generated brief could not be validated. Try again or review the chart directly.</p>
+        {% else %}
+          <p>Gemini is unavailable. Try again or review the chart directly.</p>
+        {% endif %}
+      </div>
+    </section>
+  {% endif %}
+</div>
+{% endblock %}

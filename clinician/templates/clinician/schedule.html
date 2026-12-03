@@ -8,7 +8,9 @@
   <tbody>
   {% for a in appointments %}
   <tr {% if a.status == 'cancelled' or a.status == 'no_show' %}class="row-muted"{% endif %}><td><strong>{{ a.start|time:"g:i A" }}</strong><div class="muted" style="font-size:.8rem">{{ a.duration_minutes }} min</div></td><td><a href="{% url 'clinician:chart' a.patient.pk %}">{{ a.patient.full_name }}</a><div class="muted" style="font-size:.8rem">{{ a.patient.age_today }} y/o</div></td><td>{{ a.appointment_type.name }}</td><td>{{ a.reason }}</td><td>{{ a.office.name|cut:"Alderwick " }}</td><td>{% status_badge a.status a.get_status_display %}</td>
-    <td class="actions">{% if a.status == 'scheduled' or a.status == 'checked_in' or a.status == 'completed' %}<a class="btn btn-sm btn-secondary" href="{% url 'clinician:start_note' a.pk %}">Note</a>{% endif %}</td></tr>
+    <td class="actions">{% if a.status == 'scheduled' or a.status == 'checked_in' or a.status == 'completed' %}<a class="btn btn-sm btn-secondary" href="{% url 'clinician:start_note' a.pk %}">Note</a>{% endif %}
+            {% if a.is_upcoming %}<a class="btn btn-sm btn-secondary" href="{% url 'clinician:visit_brief' a.pk %}">Visit prep</a>{% endif %}
+          </td></tr>
   {% empty %}<tr><td colspan="7" class="empty">No appointments.</td></tr>{% endfor %}
   </tbody>
 </table></div></div>

@@ -17,7 +17,9 @@
         <tbody>
         {% for a in todays %}
         <tr {% if a.status == 'checked_in' %}class="row-highlight"{% endif %}><td><strong>{{ a.start|time:"g:i A" }}</strong></td><td><a href="{% url 'clinician:chart' a.patient.pk %}">{{ a.patient.full_name }}</a><div class="muted" style="font-size:.8rem">{{ a.patient.age_today }} y/o &middot; {{ a.reason }}</div></td><td>{{ a.appointment_type.name }}</td><td>{{ a.office.name|cut:"Alderwick "|cut:" Clinic" }}</td><td>{% status_badge a.status a.get_status_display %}</td>
-          <td class="actions">{% if a.status != 'no_show' %}<a class="btn btn-sm btn-secondary" href="{% url 'clinician:start_note' a.pk %}">Note</a>{% endif %}</td></tr>
+          <td class="actions">{% if a.status != 'no_show' %}<a class="btn btn-sm btn-secondary" href="{% url 'clinician:start_note' a.pk %}">Note</a>{% endif %}
+            {% if a.is_upcoming %}<a class="btn btn-sm btn-secondary" href="{% url 'clinician:visit_brief' a.pk %}">Visit prep</a>{% endif %}
+          </td></tr>
         {% empty %}<tr><td colspan="6" class="empty">No visits scheduled today.</td></tr>{% endfor %}
         </tbody>
       </table></div>

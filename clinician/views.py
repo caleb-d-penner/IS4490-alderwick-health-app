@@ -6,6 +6,8 @@ from django.db.models import Q
 from django.http import Http404
 from django.shortcuts import get_object_or_404, redirect, render
 from django.utils import timezone
+from django.views.decorators.cache import never_cache
+from django.views.decorators.http import require_http_methods
 
 from accounts.decorators import role_required
 from accounts.models import User
@@ -15,6 +17,7 @@ from clinic.message_summary_views import message_summary_report as render_messag
 from clinic.models import Appointment, LabResult, MessageThread, Patient, Provider, Visit
 from clinic.services import patients_for_provider, provider_can_view_patient, reply_to_thread
 
+from . import visit_prep
 from .forms import ReplyForm, VisitNoteForm
 
 doctor_required = role_required(User.Role.DOCTOR)
@@ -127,7 +130,7 @@ def chart(request, pk):
     _require_chart_access(request, provider, patient)
     log_event(request, AuditLog.Action.VIEW_CHART, patient=patient, target=patient)
     now = timezone.now()
-    labs = patient.lab_results.select_related("ordered_by")[:30]
+    labs = patient.lab_results.select_related("ordered_by").order_by(*visit_prep.LAB_ORDER)[:30]
     context = {
         "provider": provider,
         "patient": patient,
@@ -156,6 +159,27 @@ def visit_detail(request, pk):
     return render(
         request, "clinician/visit_detail.html", {"provider": provider, "visit": visit, "can_edit": can_edit}
     )
+
+
+@doctor_required
+@require_http_methods(["GET", "POST"])
+@never_cache
+def visit_brief(request, appointment_pk):
+    provider = current_provider(request)
+    appointment = get_object_or_404(
+        provider.appointments.select_related("patient", "appointment_type", "office"),
+        pk=appointment_pk,
+    )
+    if not appointment.is_upcoming():
+        raise Http404("Visit briefs are available for upcoming scheduled appointments.")
+    _require_chart_access(request, provider, appointment.patient)
+    context = {"provider": provider, "appointment": appointment}
+    if request.method == "POST":
+        items, counts, outcome = visit_prep.generate_brief(
+            appointment, request_id=getattr(request, "request_id", "-"),
+        )
+        context.update(items=items, source_counts=counts, outcome=outcome)
+    return render(request, "clinician/visit_brief.html", context)
 
 
 @doctor_required
