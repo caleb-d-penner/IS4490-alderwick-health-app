@@ -4,6 +4,7 @@
     <p>Summaries are grouped by issue and assigned doctor. The report includes {{ thread_count }} conversation{{ thread_count|pluralize }} in your queue.</p>
   </div>
 </div>
+
 <div class="card" style="margin-bottom: 20px">
   <div class="card-body">
     <p><strong>Staff review required:</strong> urgency labels and summaries are AI-generated suggestions, not clinical triage or medical advice. Review each conversation and follow practice procedures for possible emergencies.</p>
@@ -14,31 +15,222 @@
     </form>
   </div>
 </div>
+
 {% if error %}
   <p class="badge badge-danger" role="alert">Report could not be generated: {{ error }}</p>
 {% endif %}
+
 {% if report_generated %}
+
+  <style>
+    .summary-filter {
+      padding: 16px;
+      border: 1px solid var(--line);
+      border-radius: 8px;
+      background: transparent;
+      color: inherit;
+      text-align: left;
+      font: inherit;
+      cursor: pointer;
+      transition: background 0.15s, border-color 0.15s;
+    }
+
+    .summary-filter:hover {
+      background: #f0f7f7;
+      border-color: #105e65;
+    }
+
+    .summary-filter.active {
+      background: #edf6f6;
+      border-color: #105e65;
+      box-shadow: inset 0 0 0 1px #105e65;
+    }
+
+    .summary-filter:focus-visible {
+      outline: 2px solid #105e65;
+      outline-offset: 3px;
+    }
+
+    .summary-filter h2 {
+      font-size: 28px;
+      margin-top: 10px;
+    }
+
+    .summary-group[hidden],
+    .summary-item[hidden],
+    #summary-empty[hidden] {
+      display: none !important;
+    }
+  </style>
+
+  <div class="card" style="margin-bottom: 20px">
+    <div class="card-header">
+      <h2>Report overview</h2>
+      <span class="muted">AI-suggested urgency</span>
+    </div>
+
+    <div class="card-body">
+
+      <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(130px, 1fr)); gap: 12px;">
+
+        <button type="button" class="summary-filter active" data-filter="all" aria-pressed="true">
+          <span class="muted">Total conversations</span>
+          <h2>{{ thread_count }}</h2>
+        </button>
+
+        <button type="button" class="summary-filter" data-filter="emergency" aria-pressed="false">
+          <span class="badge badge-danger">Emergency</span>
+          <h2>{{ urgency_counts.emergency }}</h2>
+        </button>
+
+        <button type="button" class="summary-filter" data-filter="urgent" aria-pressed="false">
+          <span class="badge badge-warning">Urgent</span>
+          <h2>{{ urgency_counts.urgent }}</h2>
+        </button>
+
+        <button type="button" class="summary-filter" data-filter="uncertain" aria-pressed="false">
+          <span class="badge badge-muted">Uncertain</span>
+          <h2>{{ urgency_counts.uncertain }}</h2>
+        </button>
+
+        <button type="button" class="summary-filter" data-filter="routine" aria-pressed="false">
+          <span class="badge badge-success">Routine</span>
+          <h2>{{ urgency_counts.routine }}</h2>
+        </button>
+
+      </div>
+
+      <p class="muted" style="margin-top: 12px;">
+        Select an urgency category to filter conversations. All classifications require staff review.
+      </p>
+
+    </div>
+  </div>
+
+  <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 16px;">
+
+    <p id="summary-filter-status" class="muted" aria-live="polite">
+      Showing {{ thread_count }} of {{ thread_count }} conversations
+    </p>
+
+    <button type="button" class="btn" id="clear-summary-filter">
+      Clear filter
+    </button>
+
+  </div>
+
+  <div id="summary-empty" class="card" style="margin-bottom: 18px;" hidden>
+    <div class="card-body">
+      <p>No conversations match this urgency category.</p>
+    </div>
+  </div>
+
   {% for group in report_groups %}
-    <section class="card" style="margin-bottom: 18px">
+    <section class="card summary-group" style="margin-bottom: 18px">
+
       <div class="card-header">
         <h2>{{ group.issue }}</h2>
         <span class="muted">Doctor: {{ group.doctor }}</span>
       </div>
+
       <div class="card-body">
         {% for item in group.items %}
-          <article style="padding: 12px 0; border-bottom: 1px solid var(--line)">
+
+          <article class="summary-item" data-urgency="{{ item.urgency }}" style="padding: 12px 0; border-bottom: 1px solid var(--line)">
+
             <p>
               <span class="badge {{ item.badge_class }}">{{ item.urgency|title }}</span>
               <span class="badge badge-muted">Needs staff review</span>
             </p>
-            <h3><a href="{% url thread_url_name item.thread.pk %}">{{ item.thread.subject }}</a></h3>
+
+            <h3>
+              <a href="{% url thread_url_name item.thread.pk %}">{{ item.thread.subject }}</a>
+            </h3>
+
             <p>{{ item.summary }}</p>
-            <p class="muted">{{ item.thread.get_status_display }} · Updated {{ item.thread.updated_at|date:"M j, Y, g:i A" }}</p>
+
+<div style="background: #edf4f5; border-left: 4px solid #105e65; padding: 12px; border-radius: 4px; margin: 12px 0;">
+  <p style="color: #105e65; font-weight: 600; margin-bottom: 6px;">
+    Suggested staff follow-up
+  </p>
+  <p style="margin: 0;">{{ item.suggested_action }}</p>
+  <small class="muted">Requires staff review.</small>
+</div>
+
+            <p class="muted">
+              {{ item.thread.get_status_display }} · Updated {{ item.thread.updated_at|date:"M j, Y, g:i A" }}
+            </p>
+
           </article>
+
         {% endfor %}
       </div>
+
     </section>
   {% empty %}
-    <div class="card"><div class="card-body"><p>No conversations are available in your queue.</p></div></div>
+    <div class="card">
+      <div class="card-body">
+        <p>No conversations are available in your queue.</p>
+      </div>
+    </div>
   {% endfor %}
+
+  <script>
+    (function () {
+      const buttons = document.querySelectorAll(".summary-filter");
+      const groups = document.querySelectorAll(".summary-group");
+      const items = document.querySelectorAll(".summary-item");
+      const status = document.getElementById("summary-filter-status");
+      const emptyMessage = document.getElementById("summary-empty");
+      const clearButton = document.getElementById("clear-summary-filter");
+
+      function applyFilter(filter) {
+        let visibleCount = 0;
+
+        items.forEach(function (item) {
+          const matches =
+            filter === "all" || item.dataset.urgency === filter;
+
+          item.hidden = !matches;
+
+          if (matches) {
+            visibleCount++;
+          }
+        });
+
+        groups.forEach(function (group) {
+          const visibleItems = group.querySelectorAll(
+            ".summary-item:not([hidden])"
+          );
+
+          group.hidden = visibleItems.length === 0;
+        });
+
+        buttons.forEach(function (button) {
+          const active = button.dataset.filter === filter;
+
+          button.classList.toggle("active", active);
+          button.setAttribute("aria-pressed", String(active));
+        });
+
+        status.textContent =
+          "Showing " + visibleCount + " of " +
+          items.length + " conversations";
+
+        emptyMessage.hidden =
+          visibleCount !== 0 || filter === "all";
+      }
+
+      buttons.forEach(function (button) {
+        button.addEventListener("click", function () {
+          applyFilter(button.dataset.filter);
+        });
+      });
+
+      clearButton.addEventListener("click", function () {
+        applyFilter("all");
+      });
+    })();
+  </script>
+
 {% endif %}

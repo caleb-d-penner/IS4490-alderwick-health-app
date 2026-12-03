@@ -49,3 +49,23 @@ class MessageSummaryTests(TestCase):
         self.assertEqual(groups[0]["doctor"], "Unassigned")
         self.assertEqual(groups[1]["doctor"], self.provider.display_name)
         self.assertEqual(groups[0]["items"][0]["badge_class"], "badge-warning")
+    def test_groups_prioritize_emergency_messages(self):
+        clinical = make_thread(patient=self.patient, category="clinical")
+        billing = make_thread(patient=self.patient, category="billing")
+
+        summaries = {
+            clinical.pk: {
+                "urgency": "emergency",
+                "summary": "Patient reports an emergency.",
+            },
+            billing.pk: {
+                "urgency": "routine",
+                "summary": "Patient has a billing question.",
+            },
+        }
+
+        groups = group_thread_summaries([billing, clinical], summaries)
+
+        self.assertEqual(groups[0]["issue"], "Medical question")
+        self.assertEqual(groups[0]["items"][0]["urgency"], "emergency")
+        self.assertEqual(groups[1]["issue"], "Billing and insurance")
