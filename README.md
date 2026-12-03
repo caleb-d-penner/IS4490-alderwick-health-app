@@ -63,6 +63,15 @@ Optional environment variables:
 | `GEMINI_MODEL` | Model ID to use (default `gemini-3.5-flash-lite`) |
 | `GOOGLE_GENAI_USE_VERTEXAI` | Which endpoint the key is sent to. The Codespace sets it to `true`, which sends requests to Vertex AI (`aiplatform.googleapis.com`), as GCP project keys need. With an AI Studio key, set it to `false`, which sends requests to `generativelanguage.googleapis.com`. Using the wrong endpoint for your key fails with `403 API_KEY_SERVICE_BLOCKED`. |
 
+## LangSmith tracing
+
+Gemini calls are traced as `gemini.generate_text` when `LANGSMITH_TRACING=true` and a
+`LANGSMITH_API_KEY` is available. The development container configures the trace endpoint as
+`https://api.smith.langchain.com`, the agent ID as `alderwick-health-project-agent`, and the
+agent environment as `local`. Add `LANGSMITH_API_KEY` as a Codespaces secret (or export it
+locally) to enable delivery. Trace inputs and outputs are deliberately hidden because AI
+requests can include synthetic patient conversations and records.
+
 On your own computer, run `export GEMINI_API_KEY=...` before `runserver`. The `/dev/gemini/` page is not linked from the application and returns 404 when `DJANGO_DEBUG=0`. Send synthetic text only, never real patient information.
 
 Staff can generate AI message-summary reports from the front-office message inbox and clinician inbox. Reports are generated on demand, send conversation subjects and text to Gemini, and remain unpersisted suggestions grouped by the stored issue category and assigned provider. Urgency labels and summaries always require human review; use this only with synthetic demo data.

@@ -3,12 +3,20 @@
   "image": "mcr.microsoft.com/devcontainers/python:3.12",
   "containerEnv": {
     "PYTHONUNBUFFERED": "1",
-    "GOOGLE_GENAI_USE_VERTEXAI": "true"
+    "GOOGLE_GENAI_USE_VERTEXAI": "true",
+    "LANGSMITH_TRACING": "true",
+    "LANGSMITH_ENDPOINT": "https://api.smith.langchain.com",
+    "LANGSMITH_AGENT_ID": "alderwick-health-project-agent",
+    "LANGSMITH_AGENT_ENVIRONMENT": "local"
   },
   "secrets": {
     "GEMINI_API_KEY": {
       "description": "API key for Gemini (Google AI Studio or a GCP project). Used by clinic/gemini.py; test it at /dev/gemini/.",
       "documentationUrl": "https://ai.google.dev/gemini-api/docs/api-key"
+    },
+    "LANGSMITH_API_KEY": {
+      "description": "API key for private LangSmith tracing. Trace inputs and outputs are hidden by this application.",
+      "documentationUrl": "https://docs.langchain.com/langsmith/create-account-api-key"
     }
   },
   "updateContentCommand": "pip install --user -r requirements.txt",
