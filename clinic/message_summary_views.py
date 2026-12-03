@@ -10,6 +10,14 @@ def message_summary_report(request, threads, *, template_name, thread_url_name):
     error = None
     report_generated = False
 
+    # Initialize urgency counters.
+    urgency_counts = {
+        "emergency": 0,
+        "urgent": 0,
+        "uncertain": 0,
+        "routine": 0,
+    }
+
     if request.method == "POST":
         try:
             summaries = summarize_threads(threads)
@@ -17,6 +25,11 @@ def message_summary_report(request, threads, *, template_name, thread_url_name):
             error = str(exc)
         else:
             report_groups = group_thread_summaries(threads, summaries)
+
+            # Count conversations by their validated AI urgency labels.
+            for summary in summaries.values():
+                urgency_counts[summary["urgency"]] += 1
+
             report_generated = True
 
     return render(
@@ -28,5 +41,6 @@ def message_summary_report(request, threads, *, template_name, thread_url_name):
             "report_groups": report_groups,
             "thread_count": len(threads),
             "thread_url_name": thread_url_name,
+            "urgency_counts": urgency_counts,
         },
     )

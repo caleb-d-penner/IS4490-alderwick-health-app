@@ -12,6 +12,32 @@ URGENCY_BADGE_CLASSES = {
 MAX_SUMMARY_LENGTH = 800
 
 
+def suggested_staff_action(issue, urgency):
+    """Provide administrative follow-up suggestions for staff review."""
+
+    if urgency == "emergency":
+        return "Review immediately and follow the practice's emergency procedures."
+
+    if urgency == "urgent":
+        return "Promptly review the original conversation and notify the appropriate staff member."
+
+    if urgency == "uncertain":
+        return "Review the original conversation and clarify the patient's concern."
+
+    actions = {
+        "Medical question": "Review the patient's question and coordinate a response with the assigned clinician.",
+        "Prescription refill": "Confirm the refill request details and forward them to the prescribing clinician.",
+        "Billing and insurance": "Review the billing or insurance concern and coordinate an administrative response.",
+        "Appointments and scheduling": "Review the appointment request and coordinate scheduling, rescheduling, or cancellation with the patient.",
+    }
+
+    return actions.get(
+        issue,
+        "Review the original conversation and coordinate the appropriate staff response."
+    )
+
+
+
 class MessageSummaryError(Exception):
     """Gemini returned a message report that could not be safely validated."""
 
@@ -101,6 +127,7 @@ def group_thread_summaries(threads, summaries):
                 "urgency": summary["urgency"],
                 "summary": summary["summary"],
                 "badge_class": URGENCY_BADGE_CLASSES[summary["urgency"]],
+                "suggested_action": suggested_staff_action(issue, summary["urgency"]),
             }
         )
 
@@ -113,4 +140,12 @@ def group_thread_summaries(threads, summaries):
             )
         )
         groups.append({"issue": issue, "doctor": doctor, "items": items})
+        # Prioritize groups containing the most urgent conversations.
+    groups.sort(
+        key=lambda group: (
+            min(URGENCY_ORDER[item["urgency"]] for item in group["items"]),
+            group["issue"],
+            group["doctor"],
+        )
+    )
     return groups
