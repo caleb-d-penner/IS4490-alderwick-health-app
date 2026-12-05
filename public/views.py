@@ -26,6 +26,7 @@ from .chat_tools import (
     make_summarize_visit_notes_tool,
     read_doctors,
     read_insurance,
+    read_patient_resources,
     request_appointment as request_appointment_tool,
 )
 from .forms import AppointmentRequestForm
@@ -39,7 +40,7 @@ PUBLIC_RECORDS_RESPONSE = (
 # This application-level guard ensures an unauthenticated request involving a
 # patient record is not sent to the AI service merely for it to refuse.
 PRIVATE_RECORD_REQUEST = re.compile(
-    r"\b(?:patient(?:'s|s)?|record(?:s)?|chart|medical\s+(?:history|record(?:s)?|information)|"
+    r"\b(?:record(?:s)?|chart|medical\s+(?:history|record(?:s)?|information)|"
     r"lab(?:s|\s+result(?:s)?)?|test\s+result(?:s)?|diagnos(?:is|es)|medication(?:s)?|"
     r"prescription(?:s)?|allerg(?:y|ies)|visit\s+note(?:s)?|"
     r"(?:my|mine|their|his|her)\s+(?:appointment(?:s)?|billing|balance|insurance|account))\b",
@@ -87,8 +88,11 @@ information, services, parking, accessibility, or which providers work at an off
 information shown on the location list and location detail pages. Use the read_insurance tool for questions about
 accepted insurance, participating providers, and care specialties. It does not contain prescription-drug formulary
 coverage; direct questions about medication coverage, copays, deductibles, or prior authorization to the carrier. For
-an appointment request, use the request_appointment tool and give its response exactly; do not claim the appointment
-is booked or ask for private details."""
+questions about patient resources, use read_patient_resources and base your answer only on its article text. Summarize
+the relevant findings in plain language, then include the article title and tell the visitor they can find it in the
+Patient Resources tab. Do not provide a URL or add clinical advice. For an appointment request, use the
+request_appointment tool and give its response exactly; do not claim the appointment is booked or ask for private
+details."""
 
 
 def home(request):
@@ -129,7 +133,7 @@ def website_chat(request):
         return JsonResponse({"reply": PUBLIC_RECORDS_RESPONSE})
 
     try:
-        tools = [read_doctors, give_office_info, read_insurance, request_appointment_tool]
+        tools = [read_doctors, give_office_info, read_insurance, read_patient_resources, request_appointment_tool]
         if patient_portal_session:
             tools.append(make_get_appointments_tool(request))
             tools.append(make_get_health_info_tool(request))
