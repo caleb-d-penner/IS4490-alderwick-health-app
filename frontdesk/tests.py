@@ -287,6 +287,27 @@ class FrontDeskMessageTests(FrontDeskTestCase):
         response = self.client.get(reverse("frontdesk:messages") + "?status=closed")
         self.assertEqual(list(response.context["page"]), [closed])
 
+    def test_inbox_generates_caches_and_sorts_summaries_by_urgency(self):
+        routine = make_thread(patient=self.patient, category="billing", subject="Billing question")
+        urgent = make_thread(patient=self.patient, category="records", subject="Records request")
+        clinical = make_thread(patient=self.patient, category="clinical", subject="Clinical question")
+        response_data = {
+            "threads": [
+                {"thread_id": routine.pk, "urgency": "routine", "summary": "Billing question."},
+                {"thread_id": urgent.pk, "urgency": "urgent", "summary": "Time-sensitive records request."},
+            ]
+        }
+
+        with patch("clinic.message_summaries.gemini.generate_text", return_value=json.dumps(response_data)) as generate_text:
+            response = self.client.get(reverse("frontdesk:messages"))
+            self.assertEqual([thread.pk for thread in response.context["page"]], [urgent.pk, routine.pk])
+            self.assertNotIn(clinical.pk, [thread.pk for thread in response.context["page"]])
+            self.assertEqual(response.context["page"][0].ai_summary, "Time-sensitive records request.")
+            self.assertEqual(response.context["page"][0].ai_urgency, "urgent")
+            self.client.get(reverse("frontdesk:messages"))
+
+        self.assertEqual(generate_text.call_count, 1)
+
     def test_summary_report_is_generated_only_for_front_office_threads(self):
         billing = make_thread(patient=self.patient, category="billing")
         clinical = make_thread(patient=self.patient, category="clinical")

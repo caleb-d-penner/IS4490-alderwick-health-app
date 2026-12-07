@@ -74,7 +74,7 @@ requests can include synthetic patient conversations and records.
 
 On your own computer, run `export GEMINI_API_KEY=...` before `runserver`. The `/dev/gemini/` page is not linked from the application and returns 404 when `DJANGO_DEBUG=0`. Send synthetic text only, never real patient information.
 
-Staff can generate AI message-summary reports from the front-office message inbox and clinician inbox. Reports are generated on demand, send conversation subjects and text to Gemini, and remain unpersisted suggestions grouped by the stored issue category and assigned provider. Urgency labels and summaries always require human review; use this only with synthetic demo data.
+The front-office message inbox automatically summarizes and urgency-labels conversations in the selected queue, stores each result with its thread, and refreshes it when the conversation changes. Current summaries sort by urgency; generation sends message text to Gemini during inbox load. The clinician message-summary report remains on demand. All AI output requires staff review and is not clinical triage; use these features only with synthetic demo data.
 
 ## Demo data
 
