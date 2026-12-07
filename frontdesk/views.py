@@ -34,6 +34,7 @@ from clinic.models import (
 )
 from clinic.services import SlotUnavailable, book_appointment, parse_slot_value, reply_to_thread
 
+from .analytics import build_performance_context
 from .forms import CancelForm, DeclineForm, NewPatientDetailsForm, ReplyForm, StaffNotesForm
 from .scheduling import slot_picker_context
 
@@ -71,6 +72,18 @@ def dashboard(request):
         "recent_threads": threads.select_related("patient")[:6],
     }
     return render(request, "frontdesk/dashboard.html", context)
+
+
+@front_office_required
+def performance_dashboard(request):
+    try:
+        days = int(request.GET.get("days", 30))
+    except (TypeError, ValueError):
+        days = 30
+    if days not in (7, 30, 90):
+        days = 30
+    context = build_performance_context(office=request.user.office, days=days)
+    return render(request, "frontdesk/performance.html", context)
 
 
 @front_office_required

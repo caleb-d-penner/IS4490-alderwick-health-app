@@ -1,0 +1,105 @@
+{% extends "frontdesk/base.html" %}
+{% block title %}Front Office Performance | Alderwick{% endblock %}
+{% block content %}
+<div class="page-header">
+  <div>
+    <h1>Front Office Performance</h1>
+    <p>{{ office.name|default:"All locations" }} · Rolling {{ days }} days. Message and subject trends are practice-wide; appointment and provider metrics follow your assigned office.</p>
+  </div>
+  <form class="toolbar" method="get">
+    <label class="sr-only" for="performance-days">Reporting period</label>
+    <select class="input" id="performance-days" name="days">
+      <option value="7" {% if days == 7 %}selected{% endif %}>7 days</option>
+      <option value="30" {% if days == 30 %}selected{% endif %}>30 days</option>
+      <option value="90" {% if days == 90 %}selected{% endif %}>90 days</option>
+    </select>
+    <button class="btn btn-secondary" type="submit">Update</button>
+  </form>
+</div>
+
+<div class="grid grid-4 performance-metrics">
+  <div class="card stat stat-accent"><div class="label">Messages</div><div class="value">{{ metrics.messages }}</div><div class="hint">Patient and staff messages</div></div>
+  <div class="card stat stat-accent"><div class="label">Appointments</div><div class="value">{{ metrics.appointments }}</div><div class="hint">By visit date, excluding cancellations</div></div>
+  <div class="card stat stat-warn"><div class="label">Appointment requests</div><div class="value">{{ metrics.requests }}</div><div class="hint">Received in this period</div></div>
+  <div class="card stat stat-info"><div class="label">Median first response</div><div class="value performance-duration">{{ metrics.median_response }}</div><div class="hint">{{ metrics.response_sample_count }} answered request{{ metrics.response_sample_count|pluralize }} · {{ metrics.awaiting_response }} awaiting reply</div></div>
+</div>
+
+<div class="performance-grid">
+  <section class="card performance-panel">
+    <div class="card-header"><div><h2>Message volume</h2><p class="muted">Messages sent per day in the front-office queue.</p></div></div>
+    <div class="performance-chart-wrap">
+      <svg class="performance-chart" viewBox="0 0 840 225" role="img" aria-label="Daily front-office message volume">
+        {% for line in message_chart.grid_lines %}<line class="chart-grid" x1="52" x2="800" y1="{{ line.y }}" y2="{{ line.y }}"></line><text class="chart-axis-label" x="44" y="{{ line.y }}" text-anchor="end" dominant-baseline="middle">{{ line.label }}</text>{% endfor %}
+        {% for series in message_chart.series %}
+          {% for segment in series.segments %}<polyline class="chart-line" stroke="{{ series.color }}" points="{% for point in segment %}{{ point }} {% endfor %}"></polyline>{% endfor %}
+          {% for point in series.points %}<circle class="chart-point" fill="{{ series.color }}" cx="{{ point.x }}" cy="{{ point.y }}" r="3"><title>{{ series.label }} · {{ point.date }}: {{ point.value }}</title></circle>{% endfor %}
+        {% endfor %}
+        {% for tick in message_chart.x_ticks %}<text class="chart-axis-label" x="{{ tick.x }}" y="207" text-anchor="middle">{{ tick.label }}</text>{% endfor %}
+      </svg>
+    </div>
+  </section>
+
+  <section class="card performance-panel">
+    <div class="card-header"><div><h2>Appointment volume</h2><p class="muted">Appointments by visit date, excluding cancellations.</p></div></div>
+    <div class="performance-chart-wrap">
+      <svg class="performance-chart" viewBox="0 0 840 225" role="img" aria-label="Daily appointment volume">
+        {% for line in appointment_chart.grid_lines %}<line class="chart-grid" x1="52" x2="800" y1="{{ line.y }}" y2="{{ line.y }}"></line><text class="chart-axis-label" x="44" y="{{ line.y }}" text-anchor="end" dominant-baseline="middle">{{ line.label }}</text>{% endfor %}
+        {% for series in appointment_chart.series %}
+          {% for segment in series.segments %}<polyline class="chart-line" stroke="{{ series.color }}" points="{% for point in segment %}{{ point }} {% endfor %}"></polyline>{% endfor %}
+          {% for point in series.points %}<circle class="chart-point" fill="{{ series.color }}" cx="{{ point.x }}" cy="{{ point.y }}" r="3"><title>{{ series.label }} · {{ point.date }}: {{ point.value }}</title></circle>{% endfor %}
+        {% endfor %}
+        {% for tick in appointment_chart.x_ticks %}<text class="chart-axis-label" x="{{ tick.x }}" y="207" text-anchor="middle">{{ tick.label }}</text>{% endfor %}
+      </svg>
+    </div>
+  </section>
+
+  <section class="card performance-panel">
+    <div class="card-header"><div><h2>First response time</h2><p class="muted">Daily median minutes from a patient message to the next staff reply.</p></div></div>
+    <div class="performance-chart-wrap">
+      {% if metrics.response_sample_count %}
+      <svg class="performance-chart" viewBox="0 0 840 225" role="img" aria-label="Daily median first response time in minutes">
+        {% for line in response_chart.grid_lines %}<line class="chart-grid" x1="52" x2="800" y1="{{ line.y }}" y2="{{ line.y }}"></line><text class="chart-axis-label" x="44" y="{{ line.y }}" text-anchor="end" dominant-baseline="middle">{{ line.label }}</text>{% endfor %}
+        {% for series in response_chart.series %}
+          {% for segment in series.segments %}<polyline class="chart-line" stroke="{{ series.color }}" points="{% for point in segment %}{{ point }} {% endfor %}"></polyline>{% endfor %}
+          {% for point in series.points %}<circle class="chart-point" fill="{{ series.color }}" cx="{{ point.x }}" cy="{{ point.y }}" r="3"><title>{{ point.date }}: {{ point.value }} minutes</title></circle>{% endfor %}
+        {% endfor %}
+        {% for tick in response_chart.x_ticks %}<text class="chart-axis-label" x="{{ tick.x }}" y="207" text-anchor="middle">{{ tick.label }}</text>{% endfor %}
+      </svg>
+      {% else %}<p class="performance-empty">No patient messages received a staff reply during this period.</p>{% endif %}
+    </div>
+  </section>
+
+  <section class="card performance-panel">
+    <div class="card-header"><div><h2>Doctor volume</h2><p class="muted">Preferred-provider requests compared with appointments. All bars share the same scale.</p></div></div>
+    <div class="provider-demand-legend"><span><i class="demand-swatch request"></i>Requests</span><span><i class="demand-swatch appointment"></i>Appointments</span></div>
+    <div class="provider-demand">
+      {% for row in provider_rows %}
+      <div class="provider-demand-row" aria-label="{{ row.name }}: {{ row.requests }} requests, {{ row.appointments }} appointments">
+        <strong>{{ row.name }}</strong>
+        <div class="provider-demand-track"><span>Requests</span><div class="demand-track"><i class="request" style="width:{{ row.request_width }}%"></i></div><b>{{ row.requests }}</b></div>
+        <div class="provider-demand-track"><span>Appointments</span><div class="demand-track"><i class="appointment" style="width:{{ row.appointment_width }}%"></i></div><b>{{ row.appointments }}</b></div>
+      </div>
+      {% empty %}<p class="performance-empty">No provider-specific requests or appointments in this period.</p>{% endfor %}
+    </div>
+    <p class="performance-note">Requests without a preferred provider are not included in provider demand.</p>
+  </section>
+
+  <section class="card performance-panel performance-panel-wide">
+    <div class="card-header"><div><h2>Popular subjects over time</h2><p class="muted">Top five normalized conversation subjects by thread creation date.</p></div></div>
+    <div class="performance-chart-wrap">
+      {% if topic_labels %}
+      <svg class="performance-chart" viewBox="0 0 840 225" role="img" aria-label="Trends for the five most frequent conversation subjects">
+        {% for line in topic_chart.grid_lines %}<line class="chart-grid" x1="52" x2="800" y1="{{ line.y }}" y2="{{ line.y }}"></line><text class="chart-axis-label" x="44" y="{{ line.y }}" text-anchor="end" dominant-baseline="middle">{{ line.label }}</text>{% endfor %}
+        {% for series in topic_chart.series %}
+          {% for segment in series.segments %}<polyline class="chart-line" stroke="{{ series.color }}" points="{% for point in segment %}{{ point }} {% endfor %}"></polyline>{% endfor %}
+          {% for point in series.points %}<circle class="chart-point" fill="{{ series.color }}" cx="{{ point.x }}" cy="{{ point.y }}" r="3"><title>{{ series.label }} · {{ point.date }}: {{ point.value }} thread{{ point.value|pluralize }}</title></circle>{% endfor %}
+        {% endfor %}
+        {% for tick in topic_chart.x_ticks %}<text class="chart-axis-label" x="{{ tick.x }}" y="207" text-anchor="middle">{{ tick.label }}</text>{% endfor %}
+      </svg>
+      <div class="chart-legend chart-legend-topics">{% for series in topic_chart.series %}<span><i style="background:{{ series.color }}"></i>{{ series.label|truncatechars:52 }}</span>{% endfor %}</div>
+      {% else %}<p class="performance-empty">No message subjects in this period.</p>{% endif %}
+    </div>
+    <p class="performance-note">Subject labels come from patient conversations and may contain sensitive text. Synthetic data only.</p>
+  </section>
+</div>
+{% endblock %}

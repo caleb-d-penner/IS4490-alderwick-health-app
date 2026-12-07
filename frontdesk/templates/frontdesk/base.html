@@ -4,6 +4,7 @@
 {% with name=request.resolver_match.url_name %}
 <div class="nav-label">Front office</div>
 <a class="nav-item {% if name == 'dashboard' %}active{% endif %}" href="{% url 'frontdesk:dashboard' %}">Dashboard</a>
+<a class="nav-item {% if name == 'performance' %}active{% endif %}" href="{% url 'frontdesk:performance' %}">Performance</a>
 <a class="nav-item {% if name == 'requests' or name == 'request_detail' %}active{% endif %}" href="{% url 'frontdesk:requests' %}">Appointment requests</a>
 <a class="nav-item {% if name == 'schedule' %}active{% endif %}" href="{% url 'frontdesk:schedule' %}">Schedule</a>
 <a class="nav-item {% if name == 'messages' or name == 'thread' %}active{% endif %}" href="{% url 'frontdesk:messages' %}">Patient messages</a>

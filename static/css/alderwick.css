@@ -302,6 +302,51 @@ table.table { width: 100%; border-collapse: collapse; font-size: .9rem; }
 .pagination a, .pagination span { padding: 6px 12px; border-radius: 6px; border: 1px solid var(--line); background: #fff; font-size: .88rem; }
 .pagination .current { background: var(--brand); color: #fff; border-color: var(--brand); }
 
+/* ---------- front-office performance ---------- */
+.performance-metrics { margin-bottom: 18px; }
+.stat-info { border-top: 3px solid var(--info); }
+.performance-duration { font-size: 1.3rem !important; }
+.performance-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 22px; }
+.performance-panel { min-width: 0; }
+.performance-panel-wide { grid-column: 1 / -1; }
+.performance-panel .card-header { align-items: flex-start; min-height: 78px; padding: 18px 20px; }
+.performance-panel .card-header p { margin: 4px 0 0; font-size: .82rem; }
+.performance-chart-wrap { padding: 18px 20px 20px; min-width: 0; overflow-x: auto; }
+.performance-chart { display: block; width: 100%; min-width: 660px; height: auto; overflow: visible; }
+.chart-grid { stroke: var(--line); stroke-width: 1; }
+.chart-axis-label { fill: var(--muted); font: 12px var(--font); }
+.chart-line { fill: none; stroke-width: 3; stroke-linecap: round; stroke-linejoin: round; }
+.chart-point { stroke: var(--surface); stroke-width: 2; }
+.chart-legend, .provider-demand-legend { display: flex; flex-wrap: wrap; gap: 10px 18px; margin: 14px 20px 4px; }
+.chart-legend span, .provider-demand-legend span { display: inline-flex; align-items: center; gap: 8px; color: var(--muted); font-size: .82rem; min-width: 0; }
+.chart-legend i, .demand-swatch { display: inline-block; flex: 0 0 10px; width: 10px; height: 10px; border-radius: 50%; }
+.chart-legend-topics { margin-top: 16px; }
+.performance-empty, .performance-note { color: var(--muted); font-size: .84rem; padding: 8px 18px 14px; }
+.performance-note { margin: 0; padding-top: 0; font-size: .76rem; }
+.provider-demand-legend { margin: 16px 18px 0; }
+.demand-swatch.request, .demand-track i.request { background: var(--accent); }
+.demand-swatch.appointment, .demand-track i.appointment { background: var(--brand); }
+.provider-demand { padding: 12px 20px 8px; }
+.provider-demand-row { padding: 14px 0; border-bottom: 1px solid var(--line); }
+.provider-demand-row:last-child { border-bottom: 0; }
+.provider-demand-row > strong { display: block; margin-bottom: 10px; font-size: .92rem; }
+.provider-demand-track { display: grid; grid-template-columns: 108px minmax(0, 1fr) 36px; align-items: center; gap: 12px; margin: 8px 0; font-size: .8rem; color: var(--muted); }
+.provider-demand-track b { color: var(--ink); text-align: right; }
+.demand-track { height: 12px; background: var(--page); border-radius: 6px; overflow: hidden; }
+.demand-track i { display: block; height: 100%; min-width: 0; border-radius: inherit; }
+@media (max-width: 860px) {
+  .performance-grid { grid-template-columns: 1fr; }
+  .performance-panel-wide { grid-column: auto; }
+}
+@media (max-width: 640px) {
+  .performance-grid { gap: 16px; }
+  .performance-panel .card-header { min-height: 0; padding: 16px; }
+  .performance-chart-wrap { padding: 14px 12px 16px; }
+  .provider-demand { padding: 8px 16px; }
+  .provider-demand-track { grid-template-columns: 86px minmax(0, 1fr) 32px; gap: 8px; font-size: .76rem; }
+  .provider-demand-legend { margin: 14px 16px 0; }
+}
+
 /* ---------- login ---------- */
 .auth-wrap { min-height: calc(100vh - 220px); display: grid; place-items: center; padding: 40px 20px; }
 .auth-card { width: 100%; max-width: 420px; }

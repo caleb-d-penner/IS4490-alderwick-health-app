@@ -6,6 +6,7 @@ app_name = "frontdesk"
 
 urlpatterns = [
     path("", views.dashboard, name="dashboard"),
+    path("performance/", views.performance_dashboard, name="performance"),
     path("requests/", views.request_list, name="requests"),
     path("requests/<int:pk>/", views.request_detail, name="request_detail"),
     path("requests/<int:pk>/action/", views.request_action, name="request_action"),
