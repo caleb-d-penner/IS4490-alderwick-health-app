@@ -42,11 +42,8 @@ LANGSMITH_PROJECT = "alderwick-health-project-agent"
 
 
 def _langsmith_client():
-    """Create an opt-in client that records metadata but never patient content."""
-    if (
-        os.environ.get("LANGSMITH_TRACING", "").lower() not in ("1", "true")
-        or not os.environ.get("LANGSMITH_API_KEY")
-    ):
+    """Create a client that records metadata but never patient content."""
+    if not os.environ.get("LANGSMITH_API_KEY"):
         return None
     return Client(
         api_url=os.environ.get("LANGSMITH_ENDPOINT", "https://api.smith.langchain.com"),
