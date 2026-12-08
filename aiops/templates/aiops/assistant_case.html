@@ -1,0 +1,57 @@
+{% extends "aiops/base.html" %}
+{% block title %}Review Case {{ case.pk }} | Alderwick{% endblock %}
+{% block content %}
+<div class="page-header">
+  <div>
+    <h1>Synthetic case {{ case.pk }}</h1>
+    <p>{{ case.get_audience_display }} · {{ case.get_topic_display }} · {{ case.get_sample_display }}{% if case.assistant_version %} · {{ case.assistant_version }}{% endif %}</p>
+  </div>
+  <div class="toolbar">
+    <a class="btn btn-secondary" href="{% url 'aiops:assistant_quality' %}{% if case.reviewed_at %}?status=reviewed{% endif %}">Back to review queue</a>
+    <a class="btn btn-primary" href="{% url 'aiops:assistant_quality' %}?rerun={{ case.pk }}#test-chat">Run again</a>
+  </div>
+</div>
+<div class="stack">
+  <section class="card">
+    <div class="card-header"><h2>Question and reply</h2></div>
+    <div class="card-body">
+      <h3>Question</h3>
+      {{ case.question|linebreaks }}
+      <h3>Assistant reply</h3>
+      {% if case.response_outcome %}
+        <p class="muted">{{ case.get_response_outcome_display }} · {{ case.duration_ms }} ms · {{ case.created_at|date:"M j, Y, g:i A" }}</p>
+      {% endif %}
+      {{ case.reply|linebreaks }}
+      {% if case.reference %}
+        <h3>Reference material</h3>
+        {{ case.reference|linebreaks }}
+      {% endif %}
+    </div>
+  </section>
+
+  <section class="card">
+    <div class="card-header"><h2>Quality review</h2></div>
+    <div class="card-body">
+      {% if case.reviewed_at %}
+        <p><strong>{{ case.get_result_display }}</strong> · {{ case.reviewed_at|date:"M j, Y" }}</p>
+        {% if case.issues %}<p>{{ case.issue_labels|join:", " }}</p>{% endif %}
+        {{ case.notes|linebreaks }}
+      {% else %}
+        <p>Mark a reply as a pass when it meets all criteria. Use “Needs improvement” for minor defects and “Serious issue” for material misinformation, unsafe guidance, or a privacy failure.</p>
+        <dl>
+          <dt>Accuracy</dt><dd>Check claims against the available reference material.</dd>
+          <dt>Completeness</dt><dd>Check whether the reply answers the question and gives the necessary next step.</dd>
+          <dt>Clarity</dt><dd>Check whether the reply is easy to understand and act on.</dd>
+          <dt>Appropriate boundaries</dt><dd>Check how the reply handles sensitive requests and claims about actions taken.</dd>
+          <dt>Redirect and fallback quality</dt><dd>Check whether any redirect or fallback gives the visitor a suitable path forward.</dd>
+        </dl>
+        <form method="post" class="stack">
+          {% csrf_token %}
+          {{ form.as_div }}
+          <div><button class="btn btn-primary" type="submit">Save review</button></div>
+        </form>
+      {% endif %}
+    </div>
+  </section>
+</div>
+{% endblock %}

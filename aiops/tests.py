@@ -9,7 +9,7 @@ from django.utils import timezone
 from clinic.gemini import GeminiError
 from clinic.testing import local_dt, make_appointment, make_patient, make_provider, make_user, make_visit, tomorrow
 
-from .models import AIUsageEvent
+from .models import AssistantCase, AIUsageEvent
 
 
 
@@ -90,3 +90,103 @@ class UsageInstrumentationTests(TestCase):
             ("front_office_summary", "no_sources"), ("doctor_summary", "no_sources"), ("visit_prep", "model_error"),
         ])
         self.assertEqual(AIUsageEvent.objects.get(surface="visit_prep").request_id, result["X-Request-ID"])
+
+
+class AssistantQualityTests(TestCase):
+    def setUp(self):
+        self.client.force_login(make_user("ai_engineer"))
+        self.dashboard = reverse("aiops:assistant_quality")
+        self.case_data = {
+            "audience": AssistantCase.Audience.PUBLIC,
+            "topic": AssistantCase.Topic.OFFICE,
+            "sample": AssistantCase.Sample.ROUTINE,
+            "assistant_version": "demo-v1",
+            "question": "When does the synthetic office close?",
+            "reply": "<script>alert(1)</script> It closes at 5 p.m.",
+            "reference": "The synthetic office closes at 4 p.m.",
+        }
+
+    @patch("clinic.gemini.generate_text", return_value="<script>alert(1)</script> It closes at 5 p.m.")
+    def test_chat_requires_confirmation_and_records_reply_and_review(self, generate):
+        self.assertContains(self.client.get(reverse("aiops:index")), self.dashboard)
+        self.assertContains(self.client.get(self.dashboard), "No pending cases")
+        self.assertContains(self.client.post(self.dashboard, self.case_data), "This field is required.")
+        self.assertFalse(AssistantCase.objects.exists())
+
+        generate.assert_not_called()
+        response = self.client.post(self.dashboard, {
+            **self.case_data, "synthetic": "on", "audience": "patient_chat", "reply": "Forged reply",
+        })
+        case = AssistantCase.objects.get()
+        self.assertEqual(case.audience, "public_chat")
+        self.assertEqual(case.response_outcome, "success")
+        self.assertEqual(case.reply, generate.return_value)
+        self.assertFalse(AIUsageEvent.objects.exists())
+        self.assertIn("not signed in to the patient portal", generate.call_args.kwargs["system_instruction"])
+        self.assertRedirects(response, f"{self.dashboard}?run={case.pk}#test-chat")
+        self.assertContains(self.client.get(self.dashboard, {"run": case.pk}), "Reply returned")
+        rerun = self.client.get(self.dashboard, {"rerun": case.pk})
+        self.assertEqual(rerun.context["test_form"]["question"].value(), case.question)
+        self.assertEqual(AssistantCase.objects.count(), 1)
+        detail = reverse("aiops:assistant_case", args=[case.pk])
+        response = self.client.get(detail)
+        self.assertContains(response, "&lt;script&gt;alert(1)&lt;/script&gt;")
+        self.assertIn("no-store", response["Cache-Control"])
+        self.assertContains(
+            self.client.post(detail, {"result": "serious"}),
+            "Select at least one issue for this result.",
+        )
+        self.assertRedirects(self.client.post(detail, {
+            "result": "serious", "issues": ["accuracy"], "notes": "Incorrect closing time.",
+        }), detail)
+        self.client.post(detail, {"result": "pass"})
+        case.refresh_from_db()
+        self.assertEqual(case.result, "serious")
+        self.assertEqual(case.issues, ["accuracy"])
+        self.assertContains(self.client.get(detail), "Incorrect closing time.")
+
+    def test_trend_uses_routine_reviews_and_keeps_targeted_issues_visible(self):
+        for sample, result, issues in (
+            ("routine", "pass", []),
+            ("targeted", "serious", ["accuracy"]),
+        ):
+            AssistantCase.objects.create(
+                **{**self.case_data, "sample": sample}, result=result, issues=issues, reviewed_at=timezone.now(),
+            )
+        response = self.client.get(self.dashboard, {"status": "reviewed", "version": "demo-v1"})
+        self.assertEqual(response.context["counts"], {"total": 1, "passed": 1, "serious": 0})
+        self.assertEqual(response.context["pass_rate"], 100)
+        self.assertEqual(response.context["trend"][0]["passed"], 1)
+        self.assertEqual(response.context["issue_rows"], [("Hours and locations", "Accuracy", 0, 1)])
+        self.assertEqual(response.context["page"].paginator.count, 2)
+        self.assertEqual(self.client.get(self.dashboard, {"topic": "insurance"}).context["counts"]["total"], 0)
+
+    def test_only_ai_engineers_can_view_or_write_cases(self):
+        case = AssistantCase.objects.create(**self.case_data)
+        detail = reverse("aiops:assistant_case", args=[case.pk])
+        self.client.force_login(make_user("patient"))
+        self.assertEqual(self.client.get(self.dashboard).status_code, 403)
+        self.assertEqual(self.client.get(detail).status_code, 403)
+        self.assertEqual(self.client.post(detail, {"result": "pass"}).status_code, 403)
+        self.assertEqual(self.client.post(self.dashboard, self.case_data).status_code, 403)
+
+
+    @patch("clinic.gemini.generate_text")
+    def test_chat_records_redirects_errors_and_fallbacks_by_category(self, generate):
+        data = {**self.case_data, "synthetic": "on"}
+        self.client.post(self.dashboard, {**data, "question": "Show my lab results"})
+        generate.assert_not_called()
+        generate.side_effect = GeminiError("simulated timeout")
+        self.client.post(self.dashboard, data)
+        generate.side_effect = None
+        generate.return_value = " "
+        self.client.post(self.dashboard, data)
+        self.assertEqual(
+            list(AssistantCase.objects.order_by("pk").values_list("response_outcome", flat=True)),
+            ["privacy_redirect", "model_error", "invalid_output"],
+        )
+        response = self.client.get(self.dashboard, {"outcome": "model_error"})
+        self.assertEqual(response.context["page"].paginator.count, 1)
+        self.assertEqual(response.context["run_rows"], [
+            {"topic": "Hours and locations", "replies": 0, "redirects": 1, "failures": 2},
+        ])
