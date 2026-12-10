@@ -5,7 +5,41 @@
   <form class="toolbar" method="get"><label class="sr-only" for="pl-q">Search</label><input class="input" id="pl-q" name="q" value="{{ query }}" placeholder="Name or MRN"><button class="btn btn-secondary" type="submit">Search</button></form></div>
 <div class="card"><div class="table-wrap"><table class="table">
   <thead><tr><th>Patient</th><th>MRN</th><th>Age</th><th>Primary care</th><th>Insurance</th></tr></thead>
-  <tbody>{% for p in patients %}<tr><td><a href="{% url 'clinician:chart' p.pk %}"><strong>{{ p.last_name }}, {{ p.first_name }}</strong></a></td><td>{{ p.mrn }}</td><td>{{ p.age_today }}</td><td>{{ p.primary_provider.short_name|default:"-" }}</td><td>{{ p.insurance_plan|default:"-" }}</td></tr>
+  <tbody>
+  {% for p in patients %}
+  <tr>
+    <td>
+      <a href="{% url 'clinician:chart' p.pk %}"><strong>{{ p.last_name }}, {{ p.first_name }}</strong></a>
+      <div class="patient-overview">
+        <div class="patient-overview-title">Patient at a Glance</div>
+        <dl>
+          <div>
+            <dt>Active conditions</dt>
+            <dd>{% for condition in p.overview_conditions|slice:":3" %}{{ condition.description }}{% if not forloop.last %}, {% endif %}{% empty %}None documented{% endfor %}{% if p.overview_conditions|length > 3 %} <span class="muted">(more in chart)</span>{% endif %}</dd>
+          </div>
+          <div>
+            <dt>Next appointment</dt>
+            <dd>{% with appointment=p.next_appointments.0 %}{% if appointment %}{{ appointment.start|date:"M j, Y" }} at {{ appointment.start|time:"g:i A" }}{% if appointment.appointment_type.name %} · {{ appointment.appointment_type.name }}{% endif %}{% else %}No upcoming appointment.{% endif %}{% endwith %}</dd>
+          </div>
+          <div>
+            <dt>Last visit</dt>
+            <dd>{{ p.last_visit_date|date:"M j, Y"|default:"No visit recorded" }}</dd>
+          </div>
+          {% if p.overview_allergies %}
+          <div>
+            <dt>Allergies</dt>
+            <dd>{% for allergy in p.overview_allergies|slice:":3" %}{{ allergy.substance }} ({{ allergy.get_severity_display|lower }}){% if not forloop.last %}, {% endif %}{% endfor %}{% if p.overview_allergies|length > 3 %} <span class="muted">(more in chart)</span>{% endif %}</dd>
+          </div>
+          {% endif %}
+        </dl>
+        {% if p.has_messages_awaiting_reply %}<span class="badge badge-info">Patient messages awaiting reply</span>{% endif %}
+      </div>
+    </td>
+    <td>{{ p.mrn }}</td>
+    <td>{{ p.age_today }}</td>
+    <td>{{ p.primary_provider.short_name|default:"-" }}</td>
+    <td>{{ p.insurance_plan|default:"-" }}</td>
+  </tr>
   {% empty %}<tr><td colspan="5" class="empty">No patients found.</td></tr>{% endfor %}</tbody>
 </table></div></div>
 {% endblock %}
