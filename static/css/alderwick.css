@@ -206,6 +206,12 @@ table.table { width: 100%; border-collapse: collapse; font-size: .9rem; }
 .table tr:last-child td { border-bottom: none; }
 .table tr.row-highlight td { background: #fffaf2; }
 .table tr.row-muted td { color: var(--muted); }
+.patient-overview { margin-top: 6px; font-size: .82rem; overflow-wrap: anywhere; }
+.patient-overview-title { color: var(--navy); font-weight: 600; }
+.patient-overview dl { margin: 2px 0 0; }
+.patient-overview dt, .patient-overview dd { display: inline; margin: 0; }
+.patient-overview dt { color: var(--muted); font-weight: 600; margin-right: 4px; }
+.patient-overview .badge { margin-top: 4px; white-space: normal; }
 .table .actions { white-space: nowrap; text-align: right; }
 .check { color: var(--success); font-weight: 700; }
 .cross { color: #b8c3c8; }

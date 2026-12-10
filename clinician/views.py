@@ -3,7 +3,7 @@ import time
 
 from django.contrib import messages
 from django.core.exceptions import PermissionDenied
-from django.db.models import Q
+from django.db.models import Case, Exists, OuterRef, Prefetch, Q, Subquery, Value, When
 from django.http import Http404
 from django.shortcuts import get_object_or_404, redirect, render
 from django.utils import timezone
@@ -17,7 +17,7 @@ from audit.utils import log_event
 from aiops.models import AIUsageEvent
 from aiops.telemetry import record_usage
 from clinic.message_summary_views import message_summary_report as render_message_summary_report
-from clinic.models import Appointment, LabResult, MessageThread, Patient, Provider, Visit
+from clinic.models import Allergy, Appointment, LabResult, Message, MessageThread, Patient, Problem, Provider, Visit
 from clinic.services import patients_for_provider, provider_can_view_patient, reply_to_thread
 
 from . import visit_prep
@@ -119,6 +119,48 @@ def patient_list(request):
         patients = patients.filter(
             Q(first_name__icontains=query) | Q(last_name__icontains=query) | Q(mrn__icontains=query)
         )
+    now = timezone.now()
+    latest_visit = Visit.objects.filter(patient=OuterRef("pk"), visit_date__lte=now)
+    latest_message = Message.objects.filter(thread=OuterRef("pk")).order_by("-created_at", "-pk")
+    awaiting_reply = MessageThread.objects.filter(
+        patient=OuterRef("pk"),
+        queue=MessageThread.Queue.CLINICAL,
+        assigned_provider=provider,
+        status=MessageThread.Status.OPEN,
+    ).alias(latest_from_patient=Subquery(latest_message.values("from_patient")[:1])).filter(
+        latest_from_patient=True
+    )
+    allergy_priority = Case(
+        When(severity=Allergy.Severity.SEVERE, then=Value(0)),
+        When(severity=Allergy.Severity.MODERATE, then=Value(1)),
+        default=Value(2),
+    )
+    patients = patients.annotate(
+        last_visit_date=Subquery(latest_visit.order_by("-visit_date").values("visit_date")[:1]),
+        has_messages_awaiting_reply=Exists(awaiting_reply),
+    ).prefetch_related(
+        Prefetch(
+            "appointments",
+            queryset=Appointment.objects.filter(start__gt=now, status=Appointment.Status.SCHEDULED)
+            .select_related("appointment_type").only("patient", "start", "appointment_type__name")
+            .order_by("start", "pk")[:1],
+            to_attr="next_appointments",
+        ),
+        Prefetch(
+            "problems",
+            queryset=Problem.objects.filter(status=Problem.Status.ACTIVE)
+            .only("patient", "description").order_by("description", "pk")[:4],
+            to_attr="overview_conditions",
+        ),
+        Prefetch(
+            "allergies",
+            queryset=Allergy.objects.only("patient", "substance", "severity")
+            .order_by(allergy_priority, "substance", "pk")[:4],
+            to_attr="overview_allergies",
+        ),
+    )
+    for patient in patients:
+        log_event(request, AuditLog.Action.VIEW_CHART, patient=patient, target=patient, section="overview")
     return render(
         request, "clinician/patient_list.html", {"provider": provider, "patients": patients, "query": query}
     )

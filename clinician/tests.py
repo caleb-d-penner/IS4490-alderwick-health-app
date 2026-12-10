@@ -2,12 +2,14 @@ import datetime
 import json
 from unittest.mock import patch
 
+from django.db import connection
 from django.test import TestCase
+from django.test.utils import CaptureQueriesContext
 from django.urls import reverse
 from django.utils import timezone
 
 from audit.models import AuditLog
-from clinic.models import Appointment, LabResult, MessageThread, Visit
+from clinic.models import Allergy, Appointment, LabResult, Message, MessageThread, Problem, Visit
 from clinic.testing import (
     local_dt,
     make_appointment,
@@ -38,6 +40,7 @@ class ClinicianAccessTests(ClinicianTestCase):
             with self.subTest(role=role):
                 self.client.force_login(make_user(role))
                 self.assertEqual(self.client.get(reverse("clinician:dashboard")).status_code, 403)
+                self.assertEqual(self.client.get(reverse("clinician:patients")).status_code, 403)
                 self.assertEqual(self.client.get(reverse("clinician:message_summary_report")).status_code, 403)
 
     def test_doctor_without_provider_profile_gets_404(self):
@@ -110,6 +113,82 @@ class ChartAccessTests(ClinicianTestCase):
         self.assertEqual(response.status_code, 200)
         self.assertFalse(response.context["can_edit"])
         self.assertEqual(self.client.get(reverse("clinician:visit_detail", args=[theirs.pk])).status_code, 403)
+
+
+class PatientOverviewTests(ClinicianTestCase):
+    def test_overview_uses_current_chart_data_and_keeps_chart_link(self):
+        day = tomorrow()
+        for hour, status in (
+            (8, Appointment.Status.CANCELLED),
+            (9, Appointment.Status.NO_SHOW),
+            (10, Appointment.Status.SCHEDULED),
+            (11, Appointment.Status.SCHEDULED),
+        ):
+            make_appointment(patient=self.patient, provider=self.colleague, start=local_dt(day, hour), status=status)
+        visit_day = timezone.localdate() - datetime.timedelta(days=2)
+        make_visit(patient=self.patient, provider=self.provider, visit_date=local_dt(visit_day, 9))
+        make_visit(patient=self.patient, provider=self.provider, visit_date=local_dt(day, 9))
+        Problem.objects.create(patient=self.patient, description="Active condition")
+        Problem.objects.create(patient=self.patient, description="Resolved condition", status=Problem.Status.RESOLVED)
+        Problem.objects.create(patient=self.stranger, description="Other patient's condition")
+        for substance in ("A substance", "B substance", "C substance"):
+            Allergy.objects.create(patient=self.patient, substance=substance)
+        Allergy.objects.create(patient=self.patient, substance="Z substance", severity=Allergy.Severity.SEVERE)
+
+        response = self.client.get(reverse("clinician:patients"))
+        self.assertContains(response, "Patient at a Glance")
+        self.assertContains(response, reverse("clinician:chart", args=[self.patient.pk]))
+        self.assertContains(response, "Active condition")
+        self.assertNotContains(response, "Resolved condition")
+        self.assertNotContains(response, "Other patient")
+        self.assertContains(response, f"{day:%b} {day.day}, {day.year} at 10:00 AM · Follow Up")
+        self.assertContains(response, f"{visit_day:%b} {visit_day.day}, {visit_day.year}")
+        self.assertContains(response, "Z substance (severe)")
+        self.assertNotContains(response, "C substance")
+        self.assertContains(response, "more in chart")
+        event = AuditLog.objects.get(action=AuditLog.Action.VIEW_CHART)
+        self.assertEqual(event.patient, self.patient)
+        self.assertEqual(event.user, self.provider.user)
+        self.assertEqual(event.details, {"section": "overview"})
+
+    def test_only_authorized_threads_awaiting_reply_are_indicated(self):
+        make_thread(patient=self.patient, category=MessageThread.Category.APPOINTMENTS)
+        closed = make_thread(patient=self.patient, category=MessageThread.Category.CLINICAL)
+        closed.status = MessageThread.Status.CLOSED
+        closed.save(update_fields=["status"])
+        colleague_thread = make_thread(patient=self.patient, category=MessageThread.Category.CLINICAL)
+        colleague_thread.assigned_provider = self.colleague
+        colleague_thread.save(update_fields=["assigned_provider"])
+        replied = make_thread(patient=self.patient, category=MessageThread.Category.CLINICAL)
+        Message.objects.create(
+            thread=replied, sender=self.provider.user, sender_name="Clinician",
+            from_patient=False, body="Synthetic reply",
+        )
+        url = reverse("clinician:patients")
+        response = self.client.get(url)
+        self.assertNotContains(response, "Patient messages awaiting reply")
+        self.assertContains(response, "No upcoming appointment.")
+        self.assertContains(response, "No visit recorded")
+        self.assertContains(response, "None documented")
+
+        make_thread(
+            patient=self.patient, category=MessageThread.Category.PRESCRIPTION, body="Synthetic refill request",
+        )
+        response = self.client.get(url)
+        self.assertContains(response, "Patient messages awaiting reply")
+        self.assertNotContains(response, "Synthetic refill request")
+
+    def test_overview_reads_are_batched_across_patients(self):
+        url = reverse("clinician:patients")
+        with CaptureQueriesContext(connection) as one_patient:
+            self.assertEqual(self.client.get(url).status_code, 200)
+        make_patient(provider=self.provider)
+        with CaptureQueriesContext(connection) as two_patients:
+            self.assertEqual(self.client.get(url).status_code, 200)
+        self.assertEqual(
+            sum(query["sql"].lstrip().startswith("SELECT") for query in one_patient),
+            sum(query["sql"].lstrip().startswith("SELECT") for query in two_patients),
+        )
 
 
 class NoteTests(ClinicianTestCase):
