@@ -16,6 +16,7 @@ from clinic.models import (
     MessageThread,
     Office,
     Patient,
+    PolicyDocument,
     Problem,
     Provider,
     Visit,
@@ -40,6 +41,29 @@ def request_appointment() -> dict:
         schedule an appointment, or access any patient data.
     """
     return {"message": "To request an appointment, click the Request an appointment button."}
+
+
+def read_patient_resources() -> dict:
+    """Read every public patient resource article for evidence-based answers.
+
+    Returns the complete text of each article shown in the public Patient
+    Resources section, along with its title and section location so the
+    assistant can answer questions and point the visitor to its source.
+    Private documents are never included.
+    """
+    documents = PolicyDocument.objects.filter(is_public=True)
+    return {
+        "resources": [
+            {
+                "title": document.title,
+                "summary": document.summary,
+                "body": document.body,
+                "source_location": "Patient Resources tab",
+                "effective_date": document.effective_date.isoformat(),
+            }
+            for document in documents
+        ]
+    }
 
 
 def _upcoming_appointments_for_request(request):
@@ -376,7 +400,7 @@ def read_doctors(
     specialty: str = "",
     accepting_new_patients: bool = False,
     telehealth: bool = False,
-    limit: int = 5,
+    limit: int = 30,
 ) -> dict:
     """Read public provider-directory entries to help match a visitor with a doctor.
 
@@ -386,7 +410,8 @@ def read_doctors(
         specialty: An optional specialty name, such as ``Dermatology``.
         accepting_new_patients: When true, return only providers accepting new patients.
         telehealth: When true, return only providers offering video visits.
-        limit: Maximum number of providers to return, from 1 to 10.
+        limit: Maximum number of providers to return, from 1 to 30. The default
+            covers all three pages of the public provider directory.
 
     Returns:
         Public provider-list and provider-detail fields only. It never reads a
@@ -411,7 +436,7 @@ def read_doctors(
         providers = providers.filter(offers_telehealth=True)
 
     try:
-        limit = max(1, min(int(limit), 10))
+        limit = max(1, min(int(limit), 30))
     except (TypeError, ValueError):
         limit = 5
 

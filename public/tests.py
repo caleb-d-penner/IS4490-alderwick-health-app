@@ -30,6 +30,7 @@ from public.chat_tools import (
     make_summarize_visit_notes_tool,
     read_doctors,
     read_insurance,
+    read_patient_resources,
     request_appointment,
 )
 
@@ -106,7 +107,7 @@ class DirectoryPageTests(TestCase):
         self.assertContains(response, '<section class="chatbot-panel" id="chatbot-panel" aria-labelledby="assistant-heading" hidden>', html=False)
         self.assertContains(response, "Alderwick front office")
 
-    @mock.patch("public.views.gemini.generate_text")
+    @mock.patch("clinic.gemini.generate_text")
     def test_unauthenticated_chat_never_sends_private_record_request_to_ai(self, generate_text):
         response = self.client.post(
             reverse("public:website_chat"),
@@ -121,7 +122,7 @@ class DirectoryPageTests(TestCase):
         )
         generate_text.assert_not_called()
 
-    @mock.patch("public.views.gemini.generate_text")
+    @mock.patch("clinic.gemini.generate_text")
     def test_staff_session_is_not_treated_as_a_patient_portal_session(self, generate_text):
         self.client.force_login(make_user("front_office"))
         response = self.client.post(
@@ -136,7 +137,7 @@ class DirectoryPageTests(TestCase):
         )
         generate_text.assert_not_called()
 
-    @mock.patch("public.views.gemini.generate_text", return_value="We are open weekdays.")
+    @mock.patch("clinic.gemini.generate_text", return_value="We are open weekdays.")
     def test_public_chat_uses_front_office_privacy_rules(self, generate_text):
         response = self.client.post(
             reverse("public:website_chat"),
@@ -149,10 +150,10 @@ class DirectoryPageTests(TestCase):
         self.assertIn("not signed in to the patient portal", instruction)
         self.assertEqual(
             generate_text.call_args.kwargs["tools"],
-            [read_doctors, give_office_info, read_insurance, request_appointment],
+            [read_doctors, give_office_info, read_insurance, read_patient_resources, request_appointment],
         )
 
-    @mock.patch("public.views.gemini.generate_text", return_value="Use the Appointments page in your portal.")
+    @mock.patch("clinic.gemini.generate_text", return_value="Use the Appointments page in your portal.")
     def test_patient_chat_gets_patient_portal_navigation_scope(self, generate_text):
         patient = make_patient()
         self.client.force_login(patient.user)

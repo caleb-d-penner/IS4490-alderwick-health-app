@@ -1,4 +1,5 @@
 import datetime
+import time
 
 from django.contrib import messages
 from django.core.paginator import Paginator
@@ -12,6 +13,15 @@ from accounts.decorators import role_required
 from accounts.models import User
 from audit.models import AuditLog
 from audit.utils import log_event
+from aiops.models import AIUsageEvent
+from aiops.telemetry import record_usage
+from clinic import gemini
+from clinic.message_summaries import (
+    MessageSummaryError,
+    URGENCY_BADGE_CLASSES,
+    URGENCY_ORDER,
+    summarize_threads,
+)
 from clinic.message_summary_views import message_summary_report as render_message_summary_report
 from clinic.models import (
     Appointment,
@@ -24,6 +34,7 @@ from clinic.models import (
 )
 from clinic.services import SlotUnavailable, book_appointment, parse_slot_value, reply_to_thread
 
+from .analytics import build_performance_context
 from .forms import CancelForm, DeclineForm, NewPatientDetailsForm, ReplyForm, StaffNotesForm
 from .scheduling import slot_picker_context
 
@@ -61,6 +72,18 @@ def dashboard(request):
         "recent_threads": threads.select_related("patient")[:6],
     }
     return render(request, "frontdesk/dashboard.html", context)
+
+
+@front_office_required
+def performance_dashboard(request):
+    try:
+        days = int(request.GET.get("days", 30))
+    except (TypeError, ValueError):
+        days = 30
+    if days not in (7, 30, 90):
+        days = 30
+    context = build_performance_context(office=request.user.office, days=days)
+    return render(request, "frontdesk/performance.html", context)
 
 
 @front_office_required
@@ -305,12 +328,59 @@ def message_list(request):
     category = request.GET.get("category")
     if category in MessageThread.FRONT_OFFICE_CATEGORIES:
         threads = threads.filter(category=category)
-    page = Paginator(threads.prefetch_related("messages"), 20).get_page(request.GET.get("page"))
+    threads = list(threads.prefetch_related("messages"))
+    stale_threads = [
+        thread
+        for thread in threads
+        if thread.ai_summary_updated_at is None or thread.ai_summary_updated_at < thread.updated_at
+    ]
+    summary_error = None
+    if stale_threads:
+        started = time.monotonic()
+        try:
+            summaries = summarize_threads(stale_threads)
+        except gemini.GeminiError as exc:
+            summary_error = str(exc)
+            outcome = AIUsageEvent.Outcome.MODEL_ERROR
+        except MessageSummaryError as exc:
+            summary_error = str(exc)
+            outcome = AIUsageEvent.Outcome.INVALID_OUTPUT
+        else:
+            generated_at = timezone.now()
+            for thread in stale_threads:
+                result = summaries[thread.pk]
+                thread.ai_summary = result["summary"]
+                thread.ai_urgency = result["urgency"]
+                thread.ai_summary_updated_at = generated_at
+                thread.save(update_fields=["ai_summary", "ai_urgency", "ai_summary_updated_at"])
+            outcome = AIUsageEvent.Outcome.SUCCESS
+        record_usage(request, AIUsageEvent.Surface.FRONT_OFFICE_SUMMARY, outcome, started)
+
+    for thread in threads:
+        thread.summary_is_current = (
+            thread.ai_summary_updated_at is not None and thread.ai_summary_updated_at >= thread.updated_at
+        )
+        thread.urgency_badge_class = URGENCY_BADGE_CLASSES.get(thread.ai_urgency, "badge-muted")
+    threads.sort(
+        key=lambda thread: (
+            URGENCY_ORDER.get(thread.ai_urgency, len(URGENCY_ORDER))
+            if thread.summary_is_current
+            else len(URGENCY_ORDER),
+            -thread.updated_at.timestamp(),
+        )
+    )
+    page = Paginator(threads, 20).get_page(request.GET.get("page"))
     categories = [c for c in MessageThread.Category.choices if c[0] in MessageThread.FRONT_OFFICE_CATEGORIES]
     return render(
         request,
         "frontdesk/message_list.html",
-        {"page": page, "status": status, "category": category, "categories": categories},
+        {
+            "page": page,
+            "status": status,
+            "category": category,
+            "categories": categories,
+            "summary_error": summary_error,
+        },
     )
 
 
@@ -322,6 +392,7 @@ def message_summary_report(request):
         threads,
         template_name="frontdesk/message_summary_report.html",
         thread_url_name="frontdesk:thread",
+        surface=AIUsageEvent.Surface.FRONT_OFFICE_SUMMARY,
     )
 
 

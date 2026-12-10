@@ -7,14 +7,16 @@
     <select class="input" name="category" aria-label="Category"><option value="">All categories</option>{% for v, l in categories %}<option value="{{ v }}" {% if category == v %}selected{% endif %}>{{ l }}</option>{% endfor %}</select>
     <button class="btn btn-secondary" type="submit">Filter</button>
   </form></div>
+<p class="muted">AI summaries and urgency flags are generated from message text and may be incorrect. Review the original conversation; urgency flags are not clinical triage. This feature sends message content to Gemini and is for synthetic demo data only.</p>
+{% if summary_error %}<p class="badge badge-danger" role="alert">New summaries could not be generated: {{ summary_error }}</p>{% endif %}
 <div class="card"><div class="table-wrap"><table class="table">
-  <thead><tr><th>Subject</th><th>Patient</th><th>Category</th><th>Updated</th><th>Status</th></tr></thead>
+  <thead><tr><th>Subject and summary</th><th>Patient</th><th>Category</th><th>AI urgency</th><th>Updated</th><th>Status</th></tr></thead>
   <tbody>
     {% for t in page %}
-    <tr {% if t.staff_has_unread %}class="unread-row"{% endif %}><td><a href="{% url 'frontdesk:thread' t.pk %}"><strong>{{ t.subject }}</strong></a>{% if t.staff_has_unread %} <span class="count">New</span>{% endif %}<div class="muted" style="font-size:.84rem">{{ t.last_message.body|truncatechars:100 }}</div></td>
-      <td>{{ t.patient.full_name }}<div class="muted" style="font-size:.8rem">{{ t.patient.mrn }}</div></td><td>{{ t.get_category_display }}</td><td>{{ t.updated_at|date:"M j, g:i A" }}</td>
+    <tr {% if t.staff_has_unread %}class="unread-row"{% endif %}><td><a href="{% url 'frontdesk:thread' t.pk %}"><strong>{{ t.subject }}</strong></a>{% if t.staff_has_unread %} <span class="count">New</span>{% endif %}{% if t.summary_is_current %}<div>{{ t.ai_summary }}</div>{% elif t.ai_summary %}<div class="muted">Previous summary is out of date.</div>{% else %}<div class="muted">Summary unavailable.</div>{% endif %}</td>
+      <td>{{ t.patient.full_name }}<div class="muted" style="font-size:.8rem">{{ t.patient.mrn }}</div></td><td>{{ t.get_category_display }}</td><td>{% if t.summary_is_current %}<span class="badge {{ t.urgency_badge_class }}">{{ t.ai_urgency|title }}</span>{% else %}<span class="badge badge-muted">Unclassified</span>{% endif %}</td><td>{{ t.updated_at|date:"M j, g:i A" }}</td>
       <td>{% if t.awaiting_practice_reply %}<span class="badge badge-warning">Needs reply</span>{% else %}{% status_badge t.status t.get_status_display %}{% endif %}</td></tr>
-    {% empty %}<tr><td colspan="5" class="empty">No messages.</td></tr>{% endfor %}
+    {% empty %}<tr><td colspan="6" class="empty">No messages.</td></tr>{% endfor %}
   </tbody>
 </table></div></div>
 {% include "includes/pagination.html" %}

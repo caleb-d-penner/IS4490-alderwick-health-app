@@ -314,3 +314,93 @@ class ClinicianMessagingTests(ClinicianTestCase):
         self.assertEqual(thread.status, MessageThread.Status.CLOSED)
         closed = self.client.get(reverse("clinician:inbox") + "?status=closed").context["threads"]
         self.assertIn(thread, closed)
+
+
+class VisitBriefTests(ClinicianTestCase):
+    def setUp(self):
+        super().setUp()
+        self.appointment = make_appointment(
+            patient=self.patient, provider=self.provider, start=local_dt(tomorrow(), 9),
+            reason="Blood pressure follow-up",
+        )
+        self.url = reverse("clinician:visit_brief", args=[self.appointment.pk])
+        model = patch("clinician.visit_prep.gemini.generate_text")
+        self.generate = model.start()
+        self.addCleanup(model.stop)
+
+    def test_schedule_links_to_brief_and_get_does_not_call_gemini(self):
+        schedule = reverse("clinician:schedule") + f"?date={tomorrow().isoformat()}"
+        self.assertContains(self.client.get(schedule), self.url)
+        response = self.client.get(self.url)
+        self.assertContains(response, "Generate visit brief")
+        self.assertIn("no-store", response["Cache-Control"])
+        self.generate.assert_not_called()
+
+    def test_combines_authorized_sources_and_links_to_exact_records(self):
+        note = make_visit(patient=self.patient, provider=self.provider, plan="Bring home cuff readings")
+        make_visit(patient=self.patient, provider=self.provider, status=Visit.Status.DRAFT)
+        make_visit(patient=self.stranger, provider=self.colleague)
+        lab = LabResult.objects.create(
+            patient=self.patient, test_name="Creatinine", value="1.0",
+            unit="mg/dL", collected_on=timezone.localdate(),
+        )
+        thread = make_thread(patient=self.patient, category="clinical", body="I will bring my log.")
+        make_thread(patient=self.patient, category="billing")
+        reassigned = make_thread(patient=self.patient, category="clinical")
+        reassigned.assigned_provider = self.colleague
+        reassigned.save(update_fields=["assigned_provider"])
+        ids = [f"note-{note.pk}", f"lab-{lab.pk}", f"thread-{thread.pk}"]
+        self.generate.return_value = json.dumps({
+            "items": [{"text": "Review the home readings alongside the recent result.", "source_ids": ids}],
+        })
+
+        with self.assertLogs("alderwick.ai.visit_prep", level="INFO") as logs:
+            response = self.client.post(self.url)
+
+        payload = json.loads(self.generate.call_args.args[0])
+        self.assertEqual(payload["appointment_reason"], self.appointment.reason)
+        self.assertEqual([record["id"] for record in payload["records"]], ids)
+        self.assertContains(response, reverse("clinician:visit_detail", args=[note.pk]))
+        chart_url = reverse("clinician:chart", args=[self.patient.pk])
+        self.assertContains(response, f"{chart_url}#lab-{lab.pk}")
+        self.assertContains(self.client.get(chart_url), f'id="lab-{lab.pk}"')
+        self.assertContains(response, reverse("clinician:thread", args=[thread.pk]))
+        self.assertIn("outcome=success", logs.output[0])
+        self.assertIn(f'request_id={response["X-Request-ID"]}', logs.output[0])
+        self.assertNotIn("Bring home cuff readings", logs.output[0])
+
+    def test_other_roles_or_providers_cannot_generate_brief(self):
+        self.client.force_login(self.colleague.user)
+        self.assertEqual(self.client.post(self.url).status_code, 404)
+        self.client.force_login(self.patient.user)
+        self.assertEqual(self.client.post(self.url).status_code, 403)
+        self.generate.assert_not_called()
+
+    def test_cancelled_appointment_is_unavailable(self):
+        self.appointment.status = Appointment.Status.CANCELLED
+        self.appointment.save(update_fields=["status"])
+        self.assertEqual(self.client.post(self.url).status_code, 404)
+        self.generate.assert_not_called()
+
+    def test_no_eligible_records_skips_gemini(self):
+        self.assertContains(self.client.post(self.url), "No eligible signed notes")
+        self.generate.assert_not_called()
+
+    def test_invalid_citations_hide_generated_text(self):
+        make_visit(patient=self.patient, provider=self.provider)
+        self.generate.return_value = json.dumps({
+            "items": [{"text": "Unverified claim", "source_ids": ["note-unknown"]}],
+        })
+        response = self.client.post(self.url)
+        self.assertContains(response, "could not be validated")
+        self.assertNotContains(response, "Unverified claim")
+
+    def test_gemini_error_keeps_chart_available(self):
+        from clinic.gemini import GeminiError
+
+        make_visit(patient=self.patient, provider=self.provider)
+        self.generate.side_effect = GeminiError("simulated timeout")
+        response = self.client.post(self.url)
+        self.assertContains(response, "Gemini is unavailable")
+        self.assertContains(response, reverse("clinician:chart", args=[self.patient.pk]))
+        self.assertNotContains(response, "simulated timeout")

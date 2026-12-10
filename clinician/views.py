@@ -1,4 +1,5 @@
 import datetime
+import time
 
 from django.contrib import messages
 from django.core.exceptions import PermissionDenied
@@ -6,15 +7,20 @@ from django.db.models import Case, Exists, OuterRef, Prefetch, Q, Subquery, Valu
 from django.http import Http404
 from django.shortcuts import get_object_or_404, redirect, render
 from django.utils import timezone
+from django.views.decorators.cache import never_cache
+from django.views.decorators.http import require_http_methods
 
 from accounts.decorators import role_required
 from accounts.models import User
 from audit.models import AuditLog
 from audit.utils import log_event
+from aiops.models import AIUsageEvent
+from aiops.telemetry import record_usage
 from clinic.message_summary_views import message_summary_report as render_message_summary_report
 from clinic.models import Allergy, Appointment, LabResult, Message, MessageThread, Patient, Problem, Provider, Visit
 from clinic.services import patients_for_provider, provider_can_view_patient, reply_to_thread
 
+from . import visit_prep
 from .forms import ReplyForm, VisitNoteForm
 
 doctor_required = role_required(User.Role.DOCTOR)
@@ -169,7 +175,7 @@ def chart(request, pk):
     _require_chart_access(request, provider, patient)
     log_event(request, AuditLog.Action.VIEW_CHART, patient=patient, target=patient)
     now = timezone.now()
-    labs = patient.lab_results.select_related("ordered_by")[:30]
+    labs = patient.lab_results.select_related("ordered_by").order_by(*visit_prep.LAB_ORDER)[:30]
     context = {
         "provider": provider,
         "patient": patient,
@@ -198,6 +204,29 @@ def visit_detail(request, pk):
     return render(
         request, "clinician/visit_detail.html", {"provider": provider, "visit": visit, "can_edit": can_edit}
     )
+
+
+@doctor_required
+@require_http_methods(["GET", "POST"])
+@never_cache
+def visit_brief(request, appointment_pk):
+    provider = current_provider(request)
+    appointment = get_object_or_404(
+        provider.appointments.select_related("patient", "appointment_type", "office"),
+        pk=appointment_pk,
+    )
+    if not appointment.is_upcoming():
+        raise Http404("Visit briefs are available for upcoming scheduled appointments.")
+    _require_chart_access(request, provider, appointment.patient)
+    context = {"provider": provider, "appointment": appointment}
+    if request.method == "POST":
+        started = time.monotonic()
+        items, counts, outcome = visit_prep.generate_brief(
+            appointment, request_id=getattr(request, "request_id", "-"),
+        )
+        record_usage(request, AIUsageEvent.Surface.VISIT_PREP, outcome, started)
+        context.update(items=items, source_counts=counts, outcome=outcome)
+    return render(request, "clinician/visit_brief.html", context)
 
 
 @doctor_required
@@ -292,6 +321,7 @@ def message_summary_report(request):
         threads,
         template_name="clinician/message_summary_report.html",
         thread_url_name="clinician:thread",
+        surface=AIUsageEvent.Surface.DOCTOR_SUMMARY,
     )
 
 

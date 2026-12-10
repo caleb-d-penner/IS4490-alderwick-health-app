@@ -7,7 +7,7 @@ from django.urls import reverse
 from django.utils import timezone
 
 from audit.models import AuditLog
-from clinic.models import Appointment, AppointmentRequest, MessageThread, Patient, Problem
+from clinic.models import Appointment, AppointmentRequest, Message, MessageThread, Patient, Problem
 from clinic.services import available_slots
 from clinic.testing import (
     local_dt,
@@ -61,6 +61,7 @@ class FrontDeskAccessTests(FrontDeskTestCase):
             with self.subTest(role=role):
                 self.client.force_login(make_user(role))
                 self.assertEqual(self.client.get(reverse("frontdesk:dashboard")).status_code, 403)
+                self.assertEqual(self.client.get(reverse("frontdesk:performance")).status_code, 403)
                 self.assertEqual(self.client.get(reverse("frontdesk:message_summary_report")).status_code, 403)
 
     def test_anonymous_redirected(self):
@@ -68,7 +69,15 @@ class FrontDeskAccessTests(FrontDeskTestCase):
         self.assertEqual(self.client.get(reverse("frontdesk:dashboard")).status_code, 302)
 
     def test_pages_render(self):
-        for name in ("dashboard", "requests", "schedule", "messages", "message_summary_report", "patient_search"):
+        for name in (
+            "dashboard",
+            "performance",
+            "requests",
+            "schedule",
+            "messages",
+            "message_summary_report",
+            "patient_search",
+        ):
             with self.subTest(page=name):
                 self.assertEqual(self.client.get(reverse(f"frontdesk:{name}")).status_code, 200)
 
@@ -86,6 +95,54 @@ class DashboardTests(FrontDeskTestCase):
         self.assertEqual(counts["unread_messages"], 1)
         self.assertEqual(counts["todays_appointments"], 1)
         self.assertEqual(counts["checked_in"], 1)
+
+    def test_performance_dashboard_metrics_and_subject_trends(self):
+        today = timezone.localdate()
+        first_message_day = today - datetime.timedelta(days=2)
+        thread = make_thread(patient=self.patient, category="billing", subject="Billing question")
+        patient_message = thread.messages.get()
+        patient_message.created_at = local_dt(first_message_day, 9)
+        patient_message.save(update_fields=["created_at"])
+        thread.created_at = local_dt(first_message_day, 9)
+        thread.save(update_fields=["created_at"])
+        Message.objects.create(
+            thread=thread,
+            sender=self.staff,
+            sender_name="Brit Hale, Front Office",
+            from_patient=False,
+            body="We can help with that.",
+            created_at=local_dt(first_message_day, 10),
+        )
+
+        repeat_thread = make_thread(patient=self.patient, category="billing", subject="Billing question")
+        repeat_thread.created_at = local_dt(today, 8)
+        repeat_thread.save(update_fields=["created_at"])
+        make_appointment(
+            patient=self.patient,
+            provider=self.provider,
+            office=self.office,
+            start=local_dt(today, 11),
+        )
+        self.new_request(preferred_provider=self.provider, preferred_office=self.office)
+
+        response = self.client.get(reverse("frontdesk:performance"), {"days": 7})
+
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.context["metrics"]["messages"], 3)
+        self.assertEqual(response.context["metrics"]["appointments"], 1)
+        self.assertEqual(response.context["metrics"]["requests"], 1)
+        self.assertEqual(response.context["metrics"]["median_response"], "1h 0m")
+        self.assertEqual(response.context["metrics"]["response_sample_count"], 1)
+        self.assertEqual(response.context["metrics"]["awaiting_response"], 1)
+        self.assertEqual(response.context["topic_labels"], ["Billing question"])
+        self.assertEqual(response.context["provider_rows"][0]["requests"], 1)
+        self.assertEqual(response.context["provider_rows"][0]["appointments"], 1)
+        self.assertEqual(response.context["message_chart"]["series"][0]["label"], "Messages")
+        self.assertEqual(response.context["appointment_chart"]["series"][0]["label"], "Appointments")
+        self.assertEqual(response.context["provider_rows"][0]["request_width"], 100)
+        self.assertEqual(response.context["provider_rows"][0]["appointment_width"], 100)
+        self.assertContains(response, "?v=performance-dashboard-1")
+        self.assertContains(response, 'class="demand-track"')
 
 
 class RequestQueueTests(FrontDeskTestCase):
@@ -286,6 +343,27 @@ class FrontDeskMessageTests(FrontDeskTestCase):
         closed = make_thread(patient=self.patient, category="billing", status=MessageThread.Status.CLOSED)
         response = self.client.get(reverse("frontdesk:messages") + "?status=closed")
         self.assertEqual(list(response.context["page"]), [closed])
+
+    def test_inbox_generates_caches_and_sorts_summaries_by_urgency(self):
+        routine = make_thread(patient=self.patient, category="billing", subject="Billing question")
+        urgent = make_thread(patient=self.patient, category="records", subject="Records request")
+        clinical = make_thread(patient=self.patient, category="clinical", subject="Clinical question")
+        response_data = {
+            "threads": [
+                {"thread_id": routine.pk, "urgency": "routine", "summary": "Billing question."},
+                {"thread_id": urgent.pk, "urgency": "urgent", "summary": "Time-sensitive records request."},
+            ]
+        }
+
+        with patch("clinic.message_summaries.gemini.generate_text", return_value=json.dumps(response_data)) as generate_text:
+            response = self.client.get(reverse("frontdesk:messages"))
+            self.assertEqual([thread.pk for thread in response.context["page"]], [urgent.pk, routine.pk])
+            self.assertNotIn(clinical.pk, [thread.pk for thread in response.context["page"]])
+            self.assertEqual(response.context["page"][0].ai_summary, "Time-sensitive records request.")
+            self.assertEqual(response.context["page"][0].ai_urgency, "urgent")
+            self.client.get(reverse("frontdesk:messages"))
+
+        self.assertEqual(generate_text.call_count, 1)
 
     def test_summary_report_is_generated_only_for_front_office_threads(self):
         billing = make_thread(patient=self.patient, category="billing")

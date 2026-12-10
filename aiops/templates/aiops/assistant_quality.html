@@ -1,0 +1,171 @@
+{% extends "aiops/base.html" %}
+{% block title %}Assistant Quality | Alderwick{% endblock %}
+{% block content %}
+<div class="page-header">
+  <div>
+    <h1>Assistant Quality</h1>
+    <p>Test the public website assistant and review its replies over time.</p>
+  </div>
+</div>
+
+<div class="stack">
+  <section class="card" id="test-chat" aria-labelledby="test-chat-heading">
+    <div class="card-header"><h2 id="test-chat-heading">Assistant test chat</h2></div>
+    {% if latest_run %}
+      <div class="chatbot-messages" aria-label="Latest test conversation">
+        <div class="chatbot-message chatbot-message-visitor">{{ latest_run.question }}</div>
+        <div class="chatbot-message chatbot-message-assistant">{{ latest_run.reply }}</div>
+      </div>
+      <div class="card-body">
+        <strong>{{ latest_run.get_response_outcome_display }}</strong> · {{ latest_run.duration_ms }} ms
+        <a class="btn btn-secondary" href="{% url 'aiops:assistant_case' latest_run.pk %}">Open review</a>
+        <a class="btn btn-secondary" href="{% url 'aiops:assistant_quality' %}?rerun={{ latest_run.pk }}#test-chat">Run again</a>
+      </div>
+    {% endif %}
+    <form method="post" action="{% url 'aiops:assistant_quality' %}#test-chat" class="card-body stack">
+      {% csrf_token %}
+      <p>Send a synthetic question as a public visitor. The question, reply, and response outcome are saved for review.</p>
+      {{ test_form.as_div }}
+      <div><button class="btn btn-primary" type="submit">Send test question</button></div>
+    </form>
+  </section>
+
+  <form method="get" class="toolbar">
+    <div>
+      <label for="quality-audience">Audience</label>
+      <select id="quality-audience" name="audience" class="input">
+        <option value="">All audiences</option>
+        {% for value, label in audiences %}
+          <option value="{{ value }}"{% if filters.audience == value %} selected{% endif %}>{{ label }}</option>
+        {% endfor %}
+      </select>
+    </div>
+    <div>
+      <label for="quality-topic">Topic</label>
+      <select id="quality-topic" name="topic" class="input">
+        <option value="">All topics</option>
+        {% for value, label in topics %}
+          <option value="{{ value }}"{% if filters.topic == value %} selected{% endif %}>{{ label }}</option>
+        {% endfor %}
+      </select>
+    </div>
+    <div>
+      <label for="quality-version">Assistant version</label>
+      <input id="quality-version" name="version" class="input" maxlength="80" value="{{ filters.assistant_version|default:'' }}">
+    </div>
+    <div>
+      <label for="quality-weeks">Review period</label>
+      <select id="quality-weeks" name="weeks" class="input">
+        <option value="4"{% if weeks == 4 %} selected{% endif %}>Last 4 weeks</option>
+        <option value="12"{% if weeks == 12 %} selected{% endif %}>Last 12 weeks</option>
+      </select>
+    </div>
+    <div>
+      <label for="quality-outcome">Queue outcome</label>
+      <select id="quality-outcome" name="outcome" class="input">
+        <option value="">All outcomes</option>
+        {% for value, label in outcomes %}
+          <option value="{{ value }}"{% if response_outcome == value %} selected{% endif %}>{{ label }}</option>
+        {% endfor %}
+      </select>
+    </div>
+    <input type="hidden" name="status" value="{{ status }}">
+    <button class="btn btn-secondary" type="submit">Apply filters</button>
+  </form>
+
+  <section class="card">
+    <div class="card-header"><h2>Test outcomes by category</h2></div>
+    {% if run_rows %}
+      <div class="table-wrap">
+        <table class="table">
+          <thead><tr><th scope="col">Topic</th><th scope="col">Replies returned</th><th scope="col">Privacy redirects</th><th scope="col">Failures</th></tr></thead>
+          <tbody>
+            {% for row in run_rows %}
+              <tr><th scope="row">{{ row.topic }}</th><td>{{ row.replies }}</td><td>{{ row.redirects }}</td><td>{{ row.failures }}</td></tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+    {% else %}
+      <div class="card-body">No test runs match this review period and filters.</div>
+    {% endif %}
+  </section>
+
+  <div class="grid grid-3">
+    <div class="card stat"><div class="label">Routine reviews</div><div class="value">{{ counts.total }}</div></div>
+    <div class="card stat"><div class="label">Routine pass rate</div><div class="value">{% if pass_rate is not None %}{{ pass_rate }}%{% else %}&mdash;{% endif %}</div></div>
+    <div class="card stat"><div class="label">Serious issues in routine reviews</div><div class="value">{{ counts.serious }}</div></div>
+  </div>
+
+  <section class="card">
+    <div class="card-header"><h2>Weekly quality trend</h2></div>
+    <div class="card-body muted">Weeks are grouped by review date and start on Monday. Targeted reviews in this period: {{ targeted_count }}.</div>
+    <div class="table-wrap">
+      <table class="table">
+        <thead><tr><th scope="col">Week of</th><th scope="col">Routine reviews</th><th scope="col">Passed</th><th scope="col">Serious issues</th></tr></thead>
+        <tbody>
+          {% for row in trend %}
+            <tr>
+              <th scope="row">{{ row.week|date:"M j, Y" }}</th>
+              <td>{{ row.total }}</td>
+              <td>{% if row.total %}<meter value="{{ row.passed }}" max="{{ row.total }}" aria-label="Routine reviews passed"></meter> {{ row.passed }} of {{ row.total }}{% else %}&mdash;{% endif %}</td>
+              <td>{{ row.serious }}</td>
+            </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  </section>
+
+  <section class="card">
+    <div class="card-header"><h2>Recurring issues</h2></div>
+    {% if issue_rows %}
+      <div class="table-wrap">
+        <table class="table">
+          <thead><tr><th scope="col">Topic</th><th scope="col">Issue</th><th scope="col">Routine</th><th scope="col">Targeted</th></tr></thead>
+          <tbody>
+            {% for topic, issue, routine, targeted in issue_rows %}
+              <tr><td>{{ topic }}</td><th scope="row">{{ issue }}</th><td>{{ routine }}</td><td>{{ targeted }}</td></tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+    {% else %}
+      <div class="card-body">No issues recorded in this review period.</div>
+    {% endif %}
+  </section>
+
+  <section class="card">
+    <div class="card-header"><h2>Review queue</h2></div>
+    <div class="card-body">
+      <a class="btn {% if status == 'pending' %}btn-primary{% else %}btn-secondary{% endif %}" href="{% querystring status='pending' page=None run=None rerun=None %}">Pending</a>
+      <a class="btn {% if status == 'reviewed' %}btn-primary{% else %}btn-secondary{% endif %}" href="{% querystring status='reviewed' page=None run=None rerun=None %}">Completed</a>
+    </div>
+    <div class="table-wrap">
+      <table class="table">
+        <thead><tr><th scope="col">Case</th><th scope="col">Audience</th><th scope="col">Topic</th><th scope="col">Sample</th><th scope="col">Version</th><th scope="col">Outcome</th><th scope="col">Quality verdict</th></tr></thead>
+        <tbody>
+          {% for case in page %}
+            <tr>
+              <th scope="row"><a href="{% url 'aiops:assistant_case' case.pk %}">Case {{ case.pk }}</a></th>
+              <td>{{ case.get_audience_display }}</td><td>{{ case.get_topic_display }}</td>
+              <td>{{ case.get_sample_display }}</td><td>{{ case.assistant_version|default:"—" }}</td>
+              <td>{{ case.get_response_outcome_display|default:"Manual case" }}</td>
+              <td>{{ case.get_result_display|default:"Pending" }}</td>
+            </tr>
+          {% empty %}
+            <tr><td colspan="7">No {{ status }} cases match these filters.</td></tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+    {% if page.has_other_pages %}
+      <div class="card-body">
+        {% if page.has_previous %}<a href="{% querystring page=page.previous_page_number %}">Previous</a>{% endif %}
+        <span>Page {{ page.number }} of {{ page.paginator.num_pages }}</span>
+        {% if page.has_next %}<a href="{% querystring page=page.next_page_number %}">Next</a>{% endif %}
+      </div>
+    {% endif %}
+  </section>
+</div>
+{% endblock %}

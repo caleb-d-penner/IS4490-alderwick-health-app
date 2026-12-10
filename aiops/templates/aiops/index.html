@@ -1,15 +1,92 @@
-{% extends "layouts/staff.html" %}
+{% extends "aiops/base.html" %}
 {% block title %}AI Operations | Alderwick{% endblock %}
-{% block workspace_name %}AI Operations{% endblock %}
-{% block sidebar %}
-<div class="nav-label">AI operations</div>
-<a class="nav-item active" href="{% url 'aiops:index' %}">Dashboard</a>
-{% endblock %}
 {% block content %}
-<div class="page-header"><div><h1>AI operations dashboard</h1><p>Monitoring for Alderwick's AI assistants.</p></div></div>
-<div class="card"><div class="empty empty-lg">
-  <h2>No AI services are connected yet</h2>
-  <p>Alderwick has not deployed any AI assistants. Once assistants are integrated into the patient site, front-office workspace, or clinician workspace, their usage and performance will be reported here.</p>
-  <p class="muted">Access to this workspace is limited to the AI engineering team.</p>
-</div></div>
+<div class="page-header">
+  <div><h1>AI operations dashboard</h1><p>Usage and performance across Alderwick’s AI features.</p></div>
+  <form method="get" class="toolbar">
+    <label for="dashboard-days">Date range</label>
+    <select name="days" id="dashboard-days" class="input">
+      <option value="7" {% if days == 7 %}selected{% endif %}>Last 7 days</option>
+      <option value="30" {% if days == 30 %}selected{% endif %}>Last 30 days</option>
+    </select>
+    <button class="btn btn-secondary" type="submit">Apply</button>
+  </form>
+</div>
+
+<div class="grid grid-3" style="margin-bottom:18px">
+  <div class="card stat stat-accent"><div class="label">Attempts</div><div class="value">{{ total_attempts }}</div></div>
+  <div class="card stat"><div class="label">Successful results</div><div class="value">{{ total_successes }}</div></div>
+  <div class="card stat stat-warn"><div class="label">Failures</div><div class="value">{{ total_failures }}</div></div>
+</div>
+
+<div class="stack">
+  {% if not total_attempts %}
+    <div class="card"><div class="card-body">No AI activity recorded in this date range.</div></div>
+  {% endif %}
+
+  <section class="card">
+    <div class="card-header"><h2>Feature health</h2></div>
+    <div class="table-wrap">
+      <table class="table">
+        <thead>
+          <tr><th scope="col">Feature</th><th scope="col">Audience</th><th scope="col">Attempts</th><th scope="col">Succeeded</th><th scope="col">Failed</th><th scope="col">Handled without Gemini</th><th scope="col">Median successful time</th></tr>
+        </thead>
+        <tbody>
+          {% for row in rows %}
+            <tr>
+              <td>{{ row.feature }}</td><th scope="row">{{ row.surface }}</th>
+              <td>{{ row.attempts }}</td><td>{{ row.successes }}</td><td>{{ row.failures }}</td><td>{{ row.skipped }}</td>
+              <td>{% if row.median_ms is not None %}{{ row.median_ms }} ms{% else %}&mdash;{% endif %}</td>
+            </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+    <div class="card-body muted">Requests handled without Gemini include privacy redirects and reports with no eligible records.</div>
+  </section>
+
+  {% if total_attempts %}
+    <section class="card">
+      <div class="card-header"><h2>Daily activity</h2></div>
+      <div class="table-wrap">
+        <table class="table">
+          <thead>
+            <tr><th scope="col">Date</th>{% for feature in features %}<th scope="col">{{ feature }}</th>{% endfor %}<th scope="col">Total</th></tr>
+          </thead>
+          <tbody>
+            {% for day in trend reversed %}
+              <tr>
+                <th scope="row">{{ day.date|date:"M j, Y" }}</th>
+                {% for count in day.features %}<td>{{ count }}</td>{% endfor %}
+                <td><meter aria-label="Total daily attempts" value="{{ day.total }}" max="{{ peak_daily }}"></meter> {{ day.total }}</td>
+              </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+    </section>
+  {% endif %}
+
+  <section class="card">
+    <div class="card-header"><h2>Recent failures</h2></div>
+    {% if recent_failures %}
+      <div class="table-wrap">
+        <table class="table">
+          <thead><tr><th scope="col">Time</th><th scope="col">Feature</th><th scope="col">Outcome</th><th scope="col">Duration</th><th scope="col">Request ID</th></tr></thead>
+          <tbody>
+            {% for event in recent_failures %}
+              <tr>
+                <td>{{ event.created_at|date:"M j, Y, g:i:s A" }}</td>
+                <td>{{ event.get_surface_display }}</td><td>{{ event.get_outcome_display }}</td>
+                <td>{{ event.duration_ms }} ms</td><td><code>{{ event.request_id|default:"—" }}</code></td>
+              </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+    {% else %}
+      <div class="card-body">No failures recorded in this date range.</div>
+    {% endif %}
+  </section>
+</div>
 {% endblock %}

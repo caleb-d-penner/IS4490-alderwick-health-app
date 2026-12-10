@@ -28,7 +28,7 @@
       <div class="card-header"><h2>Results</h2></div>
       <div class="table-wrap"><table class="table">
         <thead><tr><th>Collected</th><th>Test</th><th>Result</th><th>Range</th><th>Flag</th></tr></thead>
-        <tbody>{% for r in labs %}<tr {% if r.is_abnormal %}class="row-highlight"{% endif %}><td>{{ r.collected_on|date:"M j, Y" }}</td><td>{{ r.test_name }}<div class="muted" style="font-size:.8rem">{{ r.panel }}</div></td><td><strong>{{ r.value }}</strong> {{ r.unit }}</td><td>{{ r.reference_range }}</td><td>{% status_badge r.flag r.get_flag_display %}</td></tr>
+        <tbody>{% for r in labs %}<tr id="lab-{{ r.pk }}" {% if r.is_abnormal %}class="row-highlight"{% endif %}><td>{{ r.collected_on|date:"M j, Y" }}</td><td>{{ r.test_name }}<div class="muted" style="font-size:.8rem">{{ r.panel }}</div></td><td><strong>{{ r.value }}</strong> {{ r.unit }}</td><td>{{ r.reference_range }}</td><td>{% status_badge r.flag r.get_flag_display %}</td></tr>
         {% empty %}<tr><td colspan="5" class="empty">No results.</td></tr>{% endfor %}</tbody>
       </table></div>
     </div>

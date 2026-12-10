@@ -32,10 +32,44 @@ import time
 
 from google import genai
 from google.genai import types
+from langsmith import Client, traceable
 
 DEFAULT_MODEL = "gemini-3.5-flash-lite"
 
 logger = logging.getLogger("alderwick.ai")
+
+LANGSMITH_PROJECT = "alderwick-health-project-agent"
+
+
+def _langsmith_client():
+    """Create a client that records metadata but never patient content."""
+    if not os.environ.get("LANGSMITH_API_KEY"):
+        return None
+    return Client(
+        api_url=os.environ.get("LANGSMITH_ENDPOINT", "https://api.smith.langchain.com"),
+        hide_inputs=True,
+        hide_outputs=True,
+    )
+
+
+_TRACE_CLIENT = _langsmith_client()
+
+
+def _traceable_generate_text(function):
+    """Apply LangSmith tracing only when it has been explicitly configured."""
+    if _TRACE_CLIENT is None:
+        return function
+    return traceable(
+        name="gemini.generate_text",
+        run_type="llm",
+        project_name=LANGSMITH_PROJECT,
+        client=_TRACE_CLIENT,
+        metadata={
+            "agent_id": os.environ.get("LANGSMITH_AGENT_ID", LANGSMITH_PROJECT),
+            "agent_environment": os.environ.get("LANGSMITH_AGENT_ENVIRONMENT", "local"),
+            "provider": "google",
+        },
+    )(function)
 
 
 class GeminiError(Exception):
@@ -63,6 +97,7 @@ def get_client():
     return genai.Client(api_key=key, vertexai=uses_vertex_ai())
 
 
+@_traceable_generate_text
 def generate_text(prompt, *, system_instruction=None, model=None, tools=None):
     """Send a text prompt to Gemini and return the reply as a string."""
     model = model or model_name()

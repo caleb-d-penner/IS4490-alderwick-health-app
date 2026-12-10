@@ -608,6 +608,9 @@ class MessageThread(models.Model):
     status = models.CharField(max_length=8, choices=Status.choices, default=Status.OPEN)
     patient_has_unread = models.BooleanField(default=False)
     staff_has_unread = models.BooleanField(default=True)
+    ai_summary = models.TextField(blank=True)
+    ai_urgency = models.CharField(max_length=9, blank=True)
+    ai_summary_updated_at = models.DateTimeField(null=True, blank=True)
     created_at = models.DateTimeField(default=timezone.now)
     updated_at = models.DateTimeField(default=timezone.now)
 

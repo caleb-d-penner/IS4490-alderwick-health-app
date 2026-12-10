@@ -1,0 +1,7 @@
+{% extends "layouts/staff.html" %}
+{% block workspace_name %}AI Operations{% endblock %}
+{% block sidebar %}
+<div class="nav-label">AI operations</div>
+<a class="nav-item{% if request.resolver_match.url_name == 'index' %} active{% endif %}" href="{% url 'aiops:index' %}">Dashboard</a>
+<a class="nav-item{% if request.resolver_match.url_name != 'index' %} active{% endif %}" href="{% url 'aiops:assistant_quality' %}">Assistant Quality</a>
+{% endblock %}
